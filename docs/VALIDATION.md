@@ -8,9 +8,48 @@
 python3 tools/check_docs.py
 git diff --check
 git diff --cached --check
+python3 -m unittest discover -s tests -v
 ```
 
 第一项检查入口文件、仓库内 Markdown 相对链接和从首页的可达性。CI 在推送和拉取请求时执行同一脚本。脚本只处理普通行内链接，不校验网址、标题锚点或游戏行为。
+
+当前原型的生产、几何和 CLI 回归用例也在 `tests/` 中。它们使用合成规则，不构成任何原版构建兼容性证明。`python3 -m coi_blueprint plan examples/minimal_request.json` 应返回 6 台设备和 A/B 净产量 60/20 每分钟。`python3 -m coi_blueprint validate examples/minimal_blueprint.json` 应返回 `valid: true`。
+`python3 -m coi_blueprint generate examples/minimal_request.json` 应同时返回生产方案和内部蓝图，生成的蓝图再交给 `validate` 时应通过几何校验。
+
+取得本地版本规则包后，使用 `python3 -m coi_blueprint plan request.json --data-dir local-data/coi/0.8.9.0` 验证真实产品 ID、机器尺寸和配方周期已被读取。当前公开包的水泥冒烟用例可以用每分钟 3 份水泥、9 份石灰石和 1.5 份煤复现一台 Rotary Kiln。输出中的 `tech_snapshot.rule_package` 应为 `coi-0.8.9.0`，诊断必须保留科技、端口和碰撞规则缺口。`generate` 的 COI 模式还应返回以 `B` 开头的游戏蓝图码，解压后的库版本为 7，配方引用使用原始游戏 recipe ID。
+
+本地页面通过 `python3 -m coi_blueprint.server` 启动。Python 回归用例会检查静态资源、文件访问范围、`/health`、`/catalog`、`/plan`、`/generate` 和 `/validate`，包括畸形蓝图输入及非轴向线路。浏览器中的画布只展示内部模板坐标，不能替代游戏内放置复验。蓝图码复制到 COI 后，另行检查机器端口、运输方向、碰撞和外部物料边界。
+
+工作台的 `/?data=coi` 模式读取 `local-data/coi` 下的规则包。没有该目录时接口会返回明确错误，默认首页仍使用合成样例，便于在没有第三方数据时运行回归。
+
+真实规则模式的“科技与资源”区域可以设置机器阶段上限，“配方与科技”区域可以锁定
+当前产物的替代配方。现有导出没有真实科技解锁图，阶段编号由机器升级链和导出编号
+推导，只能作为规划约束。规划器会把无正产出配方的输入和可回收废料作为自动外部边界，
+显式填写的外部供应量优先并限制该物料的外供量。
+
+真实规则模式的目录条目使用 `coi_blueprint/localization.py` 中的中文名称。生成蓝图
+后默认进入“蓝图预览”，生产网络仍可手动切换查看。蓝图预览的设备、线路和选中详情
+来自同一份内部蓝图，不能把生产网络示意图当作蓝图坐标证据。
+
+如需验证本地图标，可先用 `tools/fetch_coi_icons.py` 生成被忽略的缓存，再启动服务
+打开 `/?data=coi`。`/catalog?data=coi` 的产品和机器条目会包含受控图标 URL，已登记
+的 PNG 可通过 `/icons/products/...` 或 `/icons/machines/...` 读取，未知文件名和
+路径穿越请求必须返回 404。缺失图标应回退到前端矢量图标，不能阻止规划。
+
+## 前端构建与回归
+
+日常运行使用现成的静态文件。改动 `frontend/src/`、依赖或 `examples/` 合成样本后，需要同步更新 `coi_blueprint/web/` 中的 JS、CSS 和许可汇总。以下步骤在 Node.js 22 和 npm 10 下验证过。首次安装依赖及 Chromium 需要网络或可用的本地缓存。
+
+```sh
+npm --prefix frontend ci
+npm --prefix frontend run build
+npm --prefix frontend exec -- playwright install chromium
+npm --prefix frontend test
+```
+
+构建包含 TypeScript 检查。Linux 上浏览器测试还需要 Chromium 的系统库，Playwright 的 `install --with-deps chromium` 可一并安装，可能需要管理员权限。
+
+Playwright 在 `127.0.0.1:8767` 启动独立的临时服务，验证默认 6 台设备和 3 条内部线路、物料追踪与平衡、预算切换、过期结果与冲突布局的导出限制、蓝图文件往返及手机视图。按需复查缩放、拖动和侧栏调整，网络节点位置变化不应改变地块坐标。
 
 ## 随实现补充的验证
 

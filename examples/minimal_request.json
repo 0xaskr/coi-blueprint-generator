@@ -1,0 +1,59 @@
+{
+  "rules": {
+    "machines": [
+      {
+        "id": "assembler",
+        "name": "甲机",
+        "tech": "base",
+        "width": 2,
+        "length": 2,
+        "power": 10
+      },
+      {
+        "id": "advanced_assembler",
+        "name": "高级甲机",
+        "tech": "advanced",
+        "width": 2,
+        "length": 2,
+        "power": 15
+      }
+    ],
+    "recipes": [
+      {
+        "id": "make_a",
+        "machine": "assembler",
+        "tech": "base",
+        "cycle_seconds": 60,
+        "inputs": {},
+        "outputs": {"A": 30}
+      },
+      {
+        "id": "make_b",
+        "machine": "assembler",
+        "tech": "base",
+        "cycle_seconds": 60,
+        "inputs": {"A": 20},
+        "outputs": {"B": 10}
+      },
+      {
+        "id": "make_a_advanced",
+        "machine": "advanced_assembler",
+        "tech": "advanced",
+        "cycle_seconds": 60,
+        "inputs": {},
+        "outputs": {"A": 60}
+      }
+    ]
+  },
+  "progress": {
+    "completed_tech": ["base"]
+  },
+  "targets": {
+    "A": 60,
+    "B": 20
+  },
+  "external_supply": {},
+  "preferences": {
+    "objective": "min_devices"
+  }
+}

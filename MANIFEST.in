@@ -1,0 +1,4 @@
+include frontend/LICENSE frontend/NOTICE.txt frontend/*.json frontend/*.mjs frontend/playwright.config.ts
+recursive-include frontend/src *.ts *.tsx *.css
+recursive-include frontend/tests *.ts
+include examples/minimal_request.json examples/minimal_blueprint.json

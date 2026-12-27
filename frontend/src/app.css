@@ -1,0 +1,120 @@
+/* Sextant app/app.css · adapted 2026-12-27 · GPL-3.0-only */
+@import "tailwindcss" source(".");
+@import "@xyflow/react/dist/style.css";
+@import "./theme.css";
+@import "./nodes.css";
+
+@utility texture-embossed {
+  background-image: linear-gradient(135deg, rgba(255,255,255,.04) 0%, transparent 50%, rgba(0,0,0,.04) 100%);
+}
+
+html, body, #root { height: 100%; }
+body {
+  background: var(--color-hud);
+  color: var(--color-text);
+  color-scheme: dark;
+  font: 14px/1.5 system-ui, "Microsoft YaHei", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+#root { display: flex; flex-direction: column; }
+* { scrollbar-color: #475260 transparent; scrollbar-width: thin; }
+h2 { font-size: 15px; font-weight: 600; }
+button, select { cursor: pointer; }
+button:disabled { opacity: .45; cursor: default; }
+:focus-visible { outline: 2px solid var(--color-blueprint); outline-offset: 2px; }
+input[type="number"], select, textarea {
+  background: var(--color-hud);
+  border: 1px solid #47515e;
+  border-radius: 4px;
+  color: white;
+  padding: 6px 9px;
+}
+input[type="number"] { appearance: textfield; }
+input::-webkit-inner-spin-button, input::-webkit-outer-spin-button { appearance: none; }
+textarea { resize: vertical; height: 42vh; font: 13px/1.6 ui-monospace, monospace; }
+input::file-selector-button { background: var(--color-border); border-radius: 4px; padding: 7px 10px; margin-right: 10px; cursor: pointer; }
+.head-action { @apply flex items-center gap-2 text-gray-300 hover:text-white px-1.5 py-2; }
+.action, .add-item {
+  @apply flex items-center justify-center gap-2 px-3 rounded py-2 border border-gray-700 bg-gray-800 hover:bg-gray-700;
+}
+.action.primary { @apply border-teal-500 bg-[#218783] hover:bg-[#259a95] text-white font-semibold; }
+.add-item { @apply text-gray-300 border-dashed border-[#515d6a] bg-gray-900 text-sm; }
+.sidebar section { @apply grid gap-1 p-4 border-b border-gray-700/80; }
+.sidebar section:last-child { gap: 13px; border-bottom: none; }
+.drawer-mask { display: none; }
+.sidebar-toggle {
+  @apply absolute top-1/2 -right-6 z-20 py-3 px-1 cursor-pointer bg-gray-800 text-gray-400 rounded-r hover:text-white;
+}
+.factoryActions { background: #191e24; }
+.factoryActions nav button {
+  @apply flex items-center gap-2 py-3.5 px-4 border-b-2 border-transparent text-gray-400 hover:text-white;
+}
+.factoryActions nav button[aria-pressed="true"] { @apply border-teal-500 text-white bg-gray-800/50; }
+.stats > span { @apply items-center gap-1.5 whitespace-nowrap; }
+.stats > span:not(.hidden) { display: inline-flex; }
+.stats svg { width: 17px; height: 17px; }
+.stage { flex: 1; min-height: 0; position: relative; overflow: hidden; display: flex; }
+.stage[data-stale="true"] { opacity: .55; }
+.stage .react-flow { --xy-background-color: #111316; }
+.react-flow__controls { border: 1px solid var(--color-border); border-radius: 5px; overflow: hidden; }
+.react-flow__controls button { width: 32px; height: 32px; }
+.react-flow__controls button svg { max-width: 16px; max-height: 16px; }
+.react-flow__controls button svg[fill="none"] { fill: none; }
+.react-flow__attribution { font-size: 10px; opacity: .6; }
+.recipe-node { transition: scale .12s; }
+.product-icon { image-rendering: auto; }
+.machine-icon { max-width: 82px; max-height: 78px; }
+.inspector .machine-badge { margin-bottom: 8px; }
+.recipe-handle { font-size: 15px; }
+.recipe-input { border-radius: 0 4px 4px 0; }
+.recipe-output { border-radius: 4px 0 0 4px; }
+.recipe-node .handle { pointer-events: none; }
+.inspector { @apply absolute top-14 right-4 text-gray-300 text-sm p-4 rounded-md bg-gray-800 shadow-lg border border-gray-700; }
+.inspector h2 { @apply text-white mb-2 pr-8; }
+.blueprint-caption {
+  @apply absolute top-3 left-4 flex items-center gap-3 rounded-md border border-sky-900/80 bg-[#0b151d]/90 px-3 py-2 text-gray-300 shadow-lg;
+  font-size: 12px;
+}
+.blueprint-caption strong { @apply text-white; font-size: 14px; }
+.blueprint-caption span + span { @apply border-l border-gray-700 pl-3; }
+.blueprint-legend {
+  @apply absolute bottom-3 left-16 flex flex-wrap items-center gap-3 rounded border border-gray-700/80 bg-[#0b151d]/90 px-3 py-1.5 text-xs text-gray-300;
+}
+.blueprint-legend i { display: inline-block; vertical-align: middle; margin-right: 5px; }
+.blueprint-legend-dot { width: 8px; height: 8px; border-radius: 999px; background: #6fd2c3; box-shadow: 0 0 0 2px #071018; }
+.blueprint-legend-line { width: 20px; height: 3px; border-radius: 999px; background: #63b9df; box-shadow: 0 0 0 1px #071018; }
+.blueprint-legend-dash { width: 20px; border-top: 2px dashed #63b9df; }
+.blueprint-inspector { max-width: 290px; min-width: 250px; background: #172630eF; backdrop-filter: blur(8px); }
+.blueprint-inspector-section { @apply mt-3 mb-1 border-b border-gray-600/70 pb-1 text-xs text-gray-400; }
+.blueprint-wire { transition: opacity .12s; }
+.blueprint-wire:hover { opacity: .9; }
+.diagnostics { @apply max-h-32 overflow-y-auto border-b border-amber-700/50 bg-amber-900/20 text-amber-200 py-2 px-5; }
+.balance table { @apply w-full whitespace-nowrap bg-gray-900 my-4 mb-8; }
+.balance th, .balance td { @apply font-normal text-right py-3 px-4 border-b border-gray-700; }
+.balance th:first-child { text-align: left; }
+.balance thead { @apply bg-gray-800 text-gray-300; }
+@media (width < 80rem) { .stats > span.max-xl\:hidden { display: none; } }
+@media (width < 68rem) { .stats { width: 100%; justify-content: start; padding-block: 8px; } }
+@media (width < 48rem) {
+  .sidebar-toggle { display: none; }
+  .factory-sidebar { position: absolute; inset: 0 auto 0 0; max-width: calc(100vw - 28px); }
+  .drawer-mask { display: block; position: absolute; inset: 0; background: #0009; z-index: 19; }
+  .factoryActions nav button { justify-content: center; flex: 1; padding: 12px 4px; gap: 4px; }
+  .stats { gap: 10px; font-size: 12px; flex-wrap: wrap; padding-inline: 10px; }
+  .balance { padding: 14px 10px; font-size: 13px; }
+  .balance th, .balance td { padding: 10px 6px; }
+  .blueprint-caption { left: 8px; right: 8px; gap: 8px; padding: 6px 8px; overflow: hidden; white-space: nowrap; }
+  .blueprint-caption span + span { padding-left: 8px; }
+  .blueprint-legend { right: 8px; bottom: 22px; gap: 4px 12px; }
+  .blueprint-inspector { left: 8px; right: 8px; top: 52px; max-width: none; }
+}
+@media (width < 40rem) {
+  header { padding: 6px 10px; gap: 8px; }
+  header h1 { font-size: 16px; white-space: nowrap; }
+  header h1 svg { width: 28px; }
+  .head-action { padding-inline: 3px; }
+  .head-action span { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .react-flow__edge-path.baseEdge { animation: none !important; }
+}

@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "coi-blueprint-generator"
+version = "0.1.0"
+description = "Captain of Industry 的离线蓝图规划与校验原型"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+coi-blueprint = "coi_blueprint.cli:main"
+coi-blueprint-server = "coi_blueprint.server:main"
+
+[tool.setuptools]
+packages = ["coi_blueprint"]
+include-package-data = false
+
+[tool.setuptools.package-data]
+coi_blueprint = ["web/*", "minimal_request.json"]

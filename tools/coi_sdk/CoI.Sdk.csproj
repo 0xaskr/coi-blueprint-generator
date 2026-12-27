@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <CoiManagedDir Condition="'$(CoiManagedDir)' == ''">$(MSBuildThisFileDirectory)</CoiManagedDir>
+    <ValTestPath Condition="'$(ValTestPath)' == ''">$(MSBuildThisFileDirectory)ValTest.dll</ValTestPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Mafi"><HintPath>$(CoiManagedDir)/Mafi.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Mafi.Core"><HintPath>$(CoiManagedDir)/Mafi.Core.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Mafi.Base"><HintPath>$(CoiManagedDir)/Mafi.Base.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="ValTest"><HintPath>$(ValTestPath)</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

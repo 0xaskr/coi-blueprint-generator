@@ -1,0 +1,27 @@
+{
+  "name": "coi-blueprint-ui",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && tailwindcss -i src/app.css -o ../coi_blueprint/web/app.css --minify && node build.mjs",
+    "test": "playwright test"
+  },
+  "dependencies": {
+    "@dagrejs/dagre": "1.1.8",
+    "@headlessui/react": "^2.2.4",
+    "@heroicons/react": "2.2.0",
+    "@xyflow/react": "12.12.1",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@tailwindcss/cli": "^4.1.4",
+    "@types/react": "18.3.31",
+    "@types/react-dom": "18.3.7",
+    "esbuild": "0.28.2",
+    "tailwindcss": "^4.1.4",
+    "typescript": "5.9.3"
+  }
+}

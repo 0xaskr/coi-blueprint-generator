@@ -1,0 +1,41 @@
+{
+  "width": 10,
+  "length": 5,
+  "height": 1,
+  "revision": "example-1",
+  "entities": [
+    {
+      "id": "source",
+      "prototype": "assembler",
+      "position": [0, 0, 0],
+      "width": 2,
+      "length": 2,
+      "ports": [
+        {"id": "out", "offset": [2, 0, 0], "direction": 1, "capacity": 10, "material": "A"}
+      ]
+    },
+    {
+      "id": "sink",
+      "prototype": "assembler",
+      "position": [5, 0, 0],
+      "width": 2,
+      "length": 2,
+      "ports": [
+        {"id": "in", "offset": [0, 0, 0], "direction": 3, "capacity": 10, "material": "A"}
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "line-1",
+      "source_entity": "source",
+      "source_port": "out",
+      "target_entity": "sink",
+      "target_port": "in",
+      "path": [[2, 0, 0], [5, 0, 0]],
+      "capacity": 10,
+      "flow": 5,
+      "material": "A"
+    }
+  ]
+}

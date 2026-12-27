@@ -1,0 +1,12 @@
+COI Blueprint Generator · Web UI
+
+Based on Sextant — Captain of Industry Planner by joshrp and contributors
+https://github.com/joshrp/sextant/tree/1e62af244c12d35278cb3a49b7a7ceda55eea0db
+
+Modified on 2026-12-27. Adapted the factory workspace, product selector,
+dialog, sidebar, React Flow graph, recipe nodes, product handles, edge
+highlighting and theme to the local planner and Chinese interface.
+The Web UI is distributed under the GNU General Public License version 3,
+without any warranty. The frontend/ directory contains the corresponding
+source code, build script, package lock and LICENSE. It uses the synthetic
+examples in examples/ and does not include Sextant's game data or artwork.

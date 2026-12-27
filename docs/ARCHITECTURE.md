@@ -61,6 +61,23 @@
 | 本机求解 | Python 原型，比较 [混合整数规划](https://developers.google.com/optimization/mip/mip_example) 与小例穷举 | 离线打包、冷启动、峰值内存或求解质量不满足实测目标时评估替换 |
 | 空间 | 模板加局部搜索，复杂离散区域试用 [CP-SAT](https://developers.google.com/optimization/cp/cp_solver) | 用相同矩形、约束和预算对比可行率与质量，避免直接把整厂逐格展开 |
 | 物流 | A* 寻路与迭代重布线，按需用[最小费用流](https://developers.google.com/optimization/flow/mincostflow)估计干线分配 | 网络流结果仍须通过实际端口、转弯与碰撞检查 |
-| 本地 Web | TypeScript 加 Canvas 2D，3D 延后 | 用千设备缩放、选中和重绘实测决定是否改用 WebGL |
+| 本地 Web | TypeScript、React Flow 生产网络和 SVG 地块，3D 延后 | 用千设备缩放、选中和重绘实测决定是否改用 Canvas 或 WebGL |
 
 以上为技术调研方向，尚无性能结论。评测设计见[验证指南](VALIDATION.md)。
+
+## 当前原型边界
+
+仓库中的 `coi_blueprint` 包已把首条合成流程落成可运行接口。`production.py` 读取显式规则和科技快照，进行确定性需求展开并返回物料平衡、设备数、预算差额和诊断。`blueprint.py` 与 `geometry.py` 定义内部蓝图和独立几何校验。`layout.py` 使用单层模板把可行生产方案展开为设备、端口和轴对齐线路。`cli.py` 和 `server.py` 分别提供命令行与本机 HTTP 入口。
+
+工作台从 [Sextant](../frontend/NOTICE.txt) 移植工厂视图、侧栏、物品选择器、配方节点、物料端口和主题。前端源码在 `frontend/src/`，默认使用仓库的合成样本；`/?data=coi` 通过同源 `/catalog?data=coi` 读取被 git 忽略的本地规则包。运行时由 Python 提供 `coi_blueprint/web/` 中的静态资源，只向同源的 `/catalog`、`/plan`、`/generate`、`/validate` 发送 JSON。没有在线求解器或游戏 Mod 依赖。
+
+目录条目的图标是可选字段。服务端只把规则包 ID 映射到版本目录 `icons/` 下的已登记文件，并通过 `/icons/products/...` 和 `/icons/machines/...` 提供读取。前端有本地图标时显示 PNG，文件缺失或加载失败时回到内置矢量图标。图标来源、哈希和版本风险属于本地资产清单，不参与生产规则求解。
+
+生产网络和物料表读取同一份生产方案。多来源物料按总量汇流，节点位置只影响阅读。地块视图使用生成的设备坐标和线路路径，内部蓝图经独立校验通过后才允许从页面导出。修改参数会取消前端等待、标记旧结果过期并暂停导出，已发出的本机计算可能继续执行。
+
+合成模式使用项目内部坐标，不能生成游戏蓝图码。COI 规则包模式已经接入库 7 的
+`B<长度>:<Base64>` 编码，并把内部连接写成机器和运输实体。编码器使用 bpforge 的
+0.8.8d/save 345 样本作为格式证据，当前 0.8.9.0 规则包、端口偏移和碰撞字段仍未
+在本机游戏中验证。规划器可按导出机器升级链设置阶段上限，也可锁定产物的替代配方，
+这些约束不能替代游戏科技树。规则包标识、版本证据和未验证字段随结果保留，模板坐标
+不能直接当作当前游戏中的放置证据。
