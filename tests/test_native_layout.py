@@ -1,53 +1,255 @@
+import base64
+import gzip
 import unittest
 
+from coi_blueprint.blueprint import Blueprint
+from coi_blueprint.blueprint_code import BlueprintCodeError, encode_blueprint
 from coi_blueprint.layout import generate_from_dict
+from coi_blueprint.production import PlanningRequest
+
+
+def native_request():
+    def port(name, role, x, y, dx, dy):
+        return {"name": name, "dir": role, "shape": "IoPortShape_Pipe",
+                "x": x, "y": y, "z": 0, "dx": dx, "dy": dy}
+
+    def machine(bounds, ports, recipe_id, inputs, outputs):
+        left, right, bottom, top = bounds
+        return {
+            "rotations": [{"rot": 0, "l": left, "r": right, "b": bottom, "t": top,
+                           "cells": [[x, y] for x in range(left, right + 1) for y in range(bottom, top + 1)],
+                           "ports": ports}],
+            "recipes": {recipe_id: {"inputs": inputs, "outputs": outputs}},
+        }
+
+    snapshot = {
+        "schema": 1, "game_version": "controlled-native", "steam_build": "1",
+        "save_version": 363, "library_version": 7,
+        "transports": {"PipeT1": 60, "PipeT2": 200, "PipeT3": 450},
+        "machines": {
+            "source": machine((-2, 0, -3, 1), [port("E", "Output", 0, -2, 1, 0)],
+                              "native@source", {}, {"Water": ["E"]}),
+            "sink": machine((-1, 1, -1, 2), [
+                port("S", "Output", 1, -1, 0, -1),
+                port("W", "Input", -1, 1, -1, 0),
+                port("N", "Output", 0, 2, 0, 1),
+            ], "native@sink", {"Water": ["W"]}, {"B": ["N"], "C": ["S"]}),
+        },
+        "research": [],
+    }
+    return {
+        "rectangle": [16, 12, 1],
+        "rules": {
+            "product_shapes": {"Water": "IoPortShape_Pipe", "B": "Pipe", "C": "Pipe"},
+            "prototype_snapshot": snapshot,
+            "machines": [{"id": "source", "width": 3, "length": 5},
+                         {"id": "sink", "width": 3, "length": 4}],
+            "recipes": [
+                {"id": "z_producer@plan", "source_recipe_id": "native@source",
+                 "machine": "source", "outputs": {"Water": 80}},
+                {"id": "a_consumer@plan", "source_recipe_id": "native@sink",
+                 "machine": "sink", "inputs": {"Water": 80}, "outputs": {"B": 1, "C": 2}},
+            ],
+        },
+        "targets": {"B": 1},
+    }
+
+
+class LibraryReader:
+    def __init__(self, data):
+        self.data = iter(data)
+        self.strings = {}
+
+    def unsigned(self):
+        value, shift = 0, 0
+        while True:
+            byte = next(self.data)
+            value += (byte & 127) << shift
+            if byte < 128:
+                return value
+            shift += 7
+
+    def signed(self):
+        value = self.unsigned()
+        return (value // 2) ^ -(value % 2)
+
+    def raw(self):
+        return bytes(next(self.data) for _ in range(self.unsigned()))
+
+    def string(self):
+        key = self.unsigned()
+        if key not in self.strings:
+            self.strings[key] = self.raw().decode()
+        return self.strings[key]
+
+    def read_map(self, read_item):
+        return {self.string(): read_item() for _ in range(self.unsigned())}
+
+    def point(self):
+        return tuple(self.signed() for _ in range(3))
 
 
 class NativeLayoutTests(unittest.TestCase):
-    def test_native_snapshot_uses_stable_port_order_and_capacity(self):
-        snapshot = {
-            "schema": 1, "game_version": "0.8.9", "steam_build": "27648622",
-            "save_version": 363, "library_version": 7, "transports": {"PipeT3": 450},
-            "machines": {
-                "source": {"rotations": [{"rot": 0, "l": 0, "r": 1, "b": 0, "t": 1,
-                    "cells": [[0, 0], [1, 0], [0, 1], [1, 1]], "ports": [{"name": "Z", "dir": "Output", "shape": "IoPortShape_Pipe",
-                               "x": 1, "y": 0, "z": 0, "dx": 1, "dy": 0}]}],
-                    "recipes": {"make": {"inputs": {}, "outputs": {"Water": ["Z"]}}}},
-                "sink": {"rotations": [{"rot": 0, "l": 0, "r": 1, "b": 0, "t": 1,
-                    "cells": [[0, 0], [1, 0], [0, 1], [1, 1]], "ports": [{"name": "A", "dir": "Input", "shape": "IoPortShape_Pipe",
-                               "x": 0, "y": 0, "z": 0, "dx": -1, "dy": 0}]}],
-                    "recipes": {"use": {"inputs": {"Water": ["A"]}, "outputs": {}}}},
-            },
-            "research": [],
-        }
-        request = {
-            "rectangle": {"width": 16, "length": 8, "height": 1},
-            "rules": {"game_version": "0.8.9", "blueprint_save": 363,
-                "product_shapes": {"Water": "IoPortShape_Pipe"},
-                "prototype_snapshot": snapshot,
-                "machines": [{"id": "source", "width": 2, "length": 2},
-                              {"id": "sink", "width": 2, "length": 2}],
-                "recipes": [{"id": "make", "machine": "source", "outputs": {"Water": 10}},
-                            {"id": "use", "machine": "sink", "inputs": {"Water": 10}, "outputs": {"B": 1}}]},
-            "targets": {"B": 1},
-        }
-        request["preferences"] = {"transport_tier": 3}
-        result = generate_from_dict(request)
+    def test_native_ports_and_encoded_trajectory_match_raw_geometry(self):
+        result = generate_from_dict(native_request())
         self.assertTrue(result["report"]["valid"], result["report"])
-        self.assertIsNotNone(result["blueprint_code"], result)
-        self.assertEqual(result["blueprint"]["connections"][0]["flow"], 10.0)
+        code = result["blueprint_code"]
+        self.assertIsInstance(code, str, result["blueprint_code_diagnostics"])
+        blueprint = result["blueprint"]
+        sink, source = blueprint["entities"]
+        self.assertEqual((sink["prototype"], source["prototype"]), ("sink", "source"))
+        self.assertEqual(source["position"], [2, 2, 0])
+        self.assertEqual(sink["position"], [7, 4, 0])
+        self.assertEqual(
+            [(p["id"], p["offset"], p["direction"]) for p in sink["ports"] + source["ports"]],
+            [("in:Water@W", [0, 1, 0], 3), ("out:B@N", [1, 0, 0], 0),
+             ("out:C@S", [2, 3, 0], 2), ("out:Water@E", [2, 3, 0], 1)],
+        )
+        line = blueprint["connections"][0]
+        self.assertEqual((line["source_entity"], line["target_entity"]), (source["id"], sink["id"]))
+        self.assertEqual((line["transport"], line["capacity"], line["flow"]), ("PipeT3", 450, 80))
+        self.assertEqual(line["path"], [[4, 5, 0], [5, 5, 0], [6, 5, 0], [7, 5, 0]])
+        prefix, encoded = code.split(":", 1)
+        self.assertEqual(int(prefix[1:]), len(encoded))
+        reader = LibraryReader(gzip.decompress(base64.b64decode(encoded)))
+        self.assertEqual((reader.unsigned(), reader.unsigned(), reader.string(), reader.unsigned()),
+                         (7, 363, "controlled-native", 363))
+        reader.string()
+        reader.string()
+        self.assertEqual(reader.unsigned(), 3)
+        entities = {}
+        for _ in range(3):
+            reader.read_map(reader.signed)
+            reader.read_map(reader.unsigned)
+            prototype = reader.read_map(reader.string)["Prototype"]
+            recipes = reader.read_map(lambda: [reader.string() for _ in range(reader.unsigned())])
+            entities[prototype] = (recipes, reader.read_map(reader.raw))
+        source_recipes, source_blobs = entities["source"]
+        sink_recipes, sink_blobs = entities["sink"]
+        self.assertEqual(source_recipes, {"Recipes": ["native@source"]})
+        self.assertEqual(sink_recipes, {"Recipes": ["native@sink"]})
+        source_anchor = LibraryReader(source_blobs["Transform"]).point()
+        sink_anchor = LibraryReader(sink_blobs["Transform"]).point()
+        self.assertEqual(source_anchor, (4, 8, 0))
+        self.assertEqual(sink_anchor, (8, 5, 0))
+        # 原版端口相对锚点为 (0,-2,0) 和 (-1,1,0)，运输朝端点方向为西和东。
+        source_port = (source_anchor[0], source_anchor[1] - 2, source_anchor[2])
+        sink_port = (sink_anchor[0] - 1, sink_anchor[1] + 1, sink_anchor[2])
+        trajectory = LibraryReader(entities["PipeT3"][1]["Trajectory"])
+        self.assertEqual((trajectory.point(), trajectory.point()), ((-1, 0, 0), (1, 0, 0)))
+        cells = [trajectory.point() for _ in range(trajectory.unsigned())]
+        self.assertEqual(cells, [(5, 6, 0), (6, 6, 0)])
+        self.assertEqual(source_port, (cells[0][0] - 1, cells[0][1], cells[0][2]))
+        self.assertEqual(sink_port, (cells[-1][0] + 1, cells[-1][1], cells[-1][2]))
+        self.assertNotIn(source_port, cells)
+        self.assertNotIn(sink_port, cells)
 
-    def test_height_two_is_preview_only(self):
-        request = {
-            "rectangle": {"width": 16, "length": 8, "height": 2},
-            "rules": {"game_version": "0.8.9", "blueprint_save": 363,
-                "product_shapes": {"A": "FlatConveyor"},
-                "machines": [{"id": "m", "width": 1, "length": 1}],
-                "recipes": [{"id": "r", "machine": "m", "outputs": {"A": 1}}]},
-            "targets": {"A": 1},
-        }
+    def test_explicit_tier_and_alias_control_the_same_prototype_and_capacity(self):
+        request = native_request()
+        request["preferences"] = {"belt_tier": 2}
+        result = generate_from_dict(request)
+        self.assertIsNotNone(result["blueprint_code"], result["blueprint_code_diagnostics"])
+        connection, = result["blueprint"]["connections"]
+        self.assertEqual((connection["transport"], connection["capacity"]), ("PipeT2", 200))
+        payload = gzip.decompress(base64.b64decode(result["blueprint_code"].split(":", 1)[1]))
+        self.assertIn(b"PipeT2", payload)
+        request["preferences"]["transport_tier"] = 1
+        result = generate_from_dict(request)
+        self.assertIsNotNone(result["blueprint"])
+        self.assertIsNone(result["blueprint_code"])
+        self.assertIn("超过 PipeT1 的容量 60/min", result["blueprint_code_diagnostics"][0])
+
+    def test_missing_transport_capacity_keeps_preview_and_rejects_code(self):
+        request = native_request()
+        request["rules"]["prototype_snapshot"]["transports"].pop("PipeT3")
+        result = generate_from_dict(request)
+        self.assertIsNotNone(result["blueprint"])
+        self.assertIsNone(result["blueprint_code"])
+        self.assertIn("PipeT3 缺少有效快照容量", result["blueprint_code_diagnostics"][0])
+
+    def test_missing_or_invalid_required_bindings_never_create_code(self):
+        for change, diagnostic in [
+            ({"name": "missing"}, "缺失或名称重复"),
+            ({"dir": "Input"}, "方向类型为 Input"),
+            ({"shape": "LooseMaterialConveyor"}, "与物料不匹配"),
+            ({"dx": 1}, "朝向无效"),
+        ]:
+            with self.subTest(change=change):
+                request = native_request()
+                machine = request["rules"]["prototype_snapshot"]["machines"]["sink"]
+                machine["rotations"][0]["ports"][2].update(change)
+                result = generate_from_dict(request)
+                self.assertIsNotNone(result["blueprint"])
+                self.assertIsNone(result["blueprint_code"])
+                self.assertIn(diagnostic, result["blueprint_code_diagnostics"][0])
+
+        request = native_request()
+        request["targets"] = {"Water": 80}
+        machine = request["rules"]["prototype_snapshot"]["machines"]["source"]
+        machine["recipes"]["native@source"]["outputs"].clear()
+        result = generate_from_dict(request)
+        self.assertIsNotNone(result["blueprint"])
+        self.assertIsNone(result["blueprint_code"])
+        self.assertIn("Output Water 缺少原版端口关联", result["blueprint_code_diagnostics"][0])
+        self.assertEqual(result["blueprint"]["entities"][0]["ports"], [])
+
+    def test_elevated_input_is_preserved_without_a_fabricated_route(self):
+        request = native_request()
+        request["rules"]["prototype_snapshot"]["machines"]["sink"]["rotations"][0]["ports"][1]["z"] = 2
+        result = generate_from_dict(request)
+        sink = result["blueprint"]["entities"][0]
+        self.assertEqual(sink["ports"][0]["offset"], [0, 1, 2])
+        self.assertEqual(result["blueprint"]["connections"], [])
+        self.assertIsNone(result["blueprint_code"])
+        self.assertIn("in:Water@W 位于 z=2", result["blueprint_code_diagnostics"][0])
+
+    def test_native_single_device_encodes_and_one_by_one_is_out_of_bounds(self):
+        request = native_request()
+        request["targets"] = {"Water": 80}
+        result = generate_from_dict(request)
+        self.assertIsNotNone(result["blueprint_code"], result["blueprint_code_diagnostics"])
+        self.assertEqual(len(result["blueprint"]["entities"]), 1)
+        self.assertEqual(result["blueprint"]["connections"], [])
+        request["rectangle"] = [1, 1, 1]
         result = generate_from_dict(request)
         self.assertIsNone(result["blueprint_code"])
+        self.assertIn("out_of_bounds", {issue["code"] for issue in result["report"]["issues"]})
+
+    def test_height_and_unverified_header_are_preview_only(self):
+        request = native_request()
+        request["rectangle"][2] = 2
+        result = generate_from_dict(request)
+        self.assertIsNone(result["blueprint_code"])
+        self.assertIn("只支持单层", result["blueprint_code_diagnostics"][0])
+        for field in ("save_version", "library_version"):
+            with self.subTest(field=field):
+                request = native_request()
+                request["rules"]["prototype_snapshot"][field] = None
+                result = generate_from_dict(request)
+                self.assertIsNotNone(result["blueprint"])
+                self.assertIsNone(result["blueprint_code"])
+                self.assertIn(field, result["blueprint_code_diagnostics"][0])
+
+    def test_direct_encoding_rejects_tampered_native_geometry_and_transport(self):
+        request = native_request()
+        result = generate_from_dict(request)
+        parsed_request = PlanningRequest.from_dict(request)
+        for section, changes, diagnostic in (
+            ("blueprint", {"metadata": {"layout_mode": "template"}}, "布局标记"),
+            ("entity", {"metadata": {"native_bounds": [-10, 0, -1, 2]}}, "设备变换"),
+            ("entity", {"rotation": 2}, "设备变换"),
+            ("entity", {"mirror": True}, "镜像"),
+            ("connection", {"transport": "PipeT1"}, "运输原型"),
+            ("connection", {"capacity": 60}, "容量"),
+        ):
+            with self.subTest(section=section, changes=changes):
+                blueprint = Blueprint.from_dict(result["blueprint"])
+                target = {"blueprint": blueprint, "entity": blueprint.entities[0],
+                          "connection": blueprint.connections[0]}[section]
+                for field, value in changes.items():
+                    setattr(target, field, value)
+                with self.assertRaisesRegex(BlueprintCodeError, diagnostic):
+                    encode_blueprint(blueprint, parsed_request)
 
 
 if __name__ == "__main__":

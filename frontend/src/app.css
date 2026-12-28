@@ -88,7 +88,9 @@ input::file-selector-button { background: var(--color-border); border-radius: 4p
 .blueprint-inspector-section { @apply mt-3 mb-1 border-b border-gray-600/70 pb-1 text-xs text-gray-400; }
 .blueprint-wire { transition: opacity .12s; }
 .blueprint-wire:hover { opacity: .9; }
-.diagnostics { @apply max-h-32 overflow-y-auto border-b border-amber-700/50 bg-amber-900/20 text-amber-200 py-2 px-5; }
+.diagnostics { @apply shrink-0 break-words border-b border-amber-700/50 bg-amber-900/20 text-amber-200 py-2 px-5; }
+.diagnostics summary { @apply cursor-pointer; }
+.diagnostics-list { @apply mt-1 max-h-32 overflow-y-auto overscroll-contain pr-2; }
 .balance table { @apply w-full whitespace-nowrap bg-gray-900 my-4 mb-8; }
 .balance th, .balance td { @apply font-normal text-right py-3 px-4 border-b border-gray-700; }
 .balance th:first-child { text-align: left; }

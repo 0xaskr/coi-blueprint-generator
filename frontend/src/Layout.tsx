@@ -53,6 +53,7 @@ const EPSILON = 1e-6
 const TERMINAL_WIDTH = 7.5
 const TERMINAL_HEIGHT = 1.7
 const TERMINAL_GAP = 1.5
+const TERMINAL_ROW_HEIGHT = TERMINAL_HEIGHT + .45
 
 function entitySize(entity: Entity) {
   const rotated = (entity.rotation ?? 0) % 2
@@ -170,11 +171,14 @@ function makeTerminals(
   ports: VisualPort[],
   anchors: { left: number; right: number },
 ): Terminal[] {
+  let nextY = .65
   return Object.entries(rates)
     .filter(([, flow]) => flow > EPSILON)
-    .map(([material, flow], index) => {
-      const desiredY = averagePortY(ports, material, input)
-      const y = Math.max(.65, Math.max(desiredY - TERMINAL_HEIGHT / 2, .65 + index * 2.15))
+    .map(([material, flow]) => ({ material, flow, portY: averagePortY(ports, material, input) }))
+    .sort((a, b) => a.portY - b.portY)
+    .map(({ material, flow, portY }) => {
+      const y = Math.max(portY - TERMINAL_HEIGHT / 2, nextY)
+      nextY = y + TERMINAL_ROW_HEIGHT
       return {
         key: `${input ? 'input' : 'output'}:${material}`,
         material,
@@ -371,7 +375,7 @@ function PlotView({ data: { blueprint, plan, report, selected, pick } }: NodePro
       const primaryMaterial = run ? Object.keys(run.output_rates)[0] : ports.find(port => port.entity.id === entity.id && !port.input)?.material
       const accent = invalidEntities.has(entity.id) ? '#ff6b6b' : color(primaryMaterial ?? entity.prototype)
       const icon = machineIcon(entity.prototype)
-      const nameSize = Math.min(.88, Math.max(.58, entityWidth / 15))
+      const nameSize = Math.min(.88, Math.max(.58, entityWidth / 15), entityHeight * .5)
       return <g key={entity.id} transform={`translate(${x} ${y})`} tabIndex={0} role="button"
         className="pointer-events-auto cursor-pointer hover:brightness-125" aria-label={`${name} ${index + 1}`}
         onClick={() => pick(entity)} onKeyDown={event => {
@@ -389,9 +393,9 @@ function PlotView({ data: { blueprint, plan, report, selected, pick } }: NodePro
           ? <><rect x={entityWidth - 3.45} y=".28" width="3.1" height="2.62" rx=".16" fill="#10212d" stroke="#496d81" strokeWidth=".05"/>
             <image href={icon} x={entityWidth - 3.35} y=".35" width="2.9" height="2.45" preserveAspectRatio="xMidYMid meet"/></>
           : null}
-        <text x="1.22" y=".68" fontSize={nameSize} fill="#f4f8fb" fontWeight="600">{name}</text>
+        {entityWidth > 1 && <text x="1.22" y={Math.min(1.14, entityHeight - .18)} fontSize={nameSize} fill="#f4f8fb" fontWeight="600">{name}</text>}
         {entityHeight >= 2.2 && <>
-          <text x="1.22" y="1.38" fontSize=".48" fill="#9eb6c4">{output || '无产出信息'} · 利用率 {fmt(run?.utilization ?? 0)}×</text>
+          <text x="1.22" y="1.76" fontSize=".48" fill="#9eb6c4">{output || '无产出信息'} · 利用率 {fmt(run?.utilization ?? 0)}×</text>
           <text x=".45" y={entityHeight - .42} fontSize=".48" fill={accent}>占地 {entityWidth} × {entityHeight} 格</text>
         </>}
       </g>
@@ -451,7 +455,7 @@ export function Layout({ blueprint, report, plan }: { blueprint: Blueprint; repo
   const bounds = blueprintBounds(blueprint)
   const plotWidth = bounds.right - bounds.left + TERMINAL_WIDTH * 2 + TERMINAL_GAP * 2 + 3
   const terminalRows = Math.max(Object.keys(plan.external_inputs).length, Object.keys(plan.net_outputs).length)
-  const plotHeight = Math.max(bounds.bottom - bounds.top + 5, terminalRows * 2.15 + 5.2)
+  const plotHeight = Math.max(bounds.bottom - bounds.top + 5, terminalRows * TERMINAL_ROW_HEIGHT + 5.2)
   const [nodes, setNodes, onNodesChange] = useNodesState<Plot>([{
     id: 'plot', position: { x: 0, y: 0 }, type: 'plot',
     width: plotWidth * 32, height: plotHeight * 32,

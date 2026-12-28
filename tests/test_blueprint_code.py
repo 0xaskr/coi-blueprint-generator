@@ -3,7 +3,7 @@ import gzip
 import unittest
 
 from coi_blueprint.blueprint import Blueprint, Entity
-from coi_blueprint.blueprint_code import BlobWriter, BlueprintCodeError, _transport_path, encode_blueprint
+from coi_blueprint.blueprint_code import BlueprintCodeError, encode_blueprint
 from coi_blueprint.layout import generate_from_dict
 from coi_blueprint.production import PlanningRequest
 
@@ -51,22 +51,11 @@ class BlueprintCodeTests(unittest.TestCase):
         self.assertTrue(result["report"]["valid"], result["report"])
         self.assertIsInstance(result["blueprint_code"], str)
 
-        blueprint = Blueprint.from_dict(result["blueprint"])
         request = PlanningRequest.from_dict(self.CONTROLLED)
-        expected_path, start_direction, target_direction = _transport_path(blueprint, blueprint.connections[0])
         payload = gzip.decompress(base64.b64decode(result["blueprint_code"].split(":", 1)[1]))
-        self.assertEqual(expected_path, [(2, 0, 0), (7, 0, 0), (7, -3, 0)])
-        self.assertEqual(start_direction, (0, -1, 0))
-        self.assertEqual(target_direction, (0, -1, 0))
         self.assertIn(b"FlatConveyorT3", payload)
-        expected_trajectory = BlobWriter()
-        for value in start_direction + target_direction:
-            expected_trajectory.i(value)
-        expected_trajectory.u(len(expected_path))
-        for point in expected_path:
-            for value in point:
-                expected_trajectory.i(value)
-        self.assertIn(bytes(expected_trajectory.data_bytes), payload)
+        # 两端朝南回接端口，运输格为 (2,0,0)、(7,0,0)、(7,-3,0)。
+        self.assertIn(bytes([0, 1, 0, 0, 1, 0, 3, 4, 0, 0, 14, 0, 0, 14, 5, 0]), payload)
 
         changed = Blueprint.from_dict(result["blueprint"])
         changed.connections[0].path = [(2, 1, 0), (2, 2, 0), (7, 2, 0), (7, 4, 0)]
@@ -91,14 +80,15 @@ class BlueprintCodeTests(unittest.TestCase):
 
     def test_invalid_empty_and_one_by_one_counterexamples_never_encode(self):
         request = PlanningRequest.from_dict({
-            "rules": {"game_version": "controlled", "product_shapes": {"Cement": "FlatConveyor"}},
+            "rules": {"game_version": "controlled", "blueprint_save": 363,
+                      "product_shapes": {"Cement": "FlatConveyor"}},
             "targets": {},
         })
         with self.assertRaises(BlueprintCodeError):
             encode_blueprint(Blueprint(4, 4, 1, []), request)
 
         one_by_one = Blueprint(1, 1, 1, [Entity("kiln", "RotaryKiln", x=1, width=1, length=1)])
-        with self.assertRaises(BlueprintCodeError):
+        with self.assertRaisesRegex(BlueprintCodeError, "超出指定矩形"):
             encode_blueprint(one_by_one, request)
 
     def test_single_device_without_connection_is_encodable(self):
@@ -109,6 +99,15 @@ class BlueprintCodeTests(unittest.TestCase):
         blueprint = Blueprint(4, 4, 1, [Entity("kiln", "RotaryKiln", width=1, length=1)])
         result = encode_blueprint(blueprint, request)
         self.assertEqual(result.transport_count, 0)
+
+    def test_direct_encoding_requires_version_and_rejects_unspecified_recipe(self):
+        blueprint = Blueprint(4, 4, 1, [Entity("machine", "m", recipe="unknown@recipe")])
+        request = PlanningRequest.from_dict({"rules": {"blueprint_save": 363}})
+        with self.assertRaisesRegex(BlueprintCodeError, "缺少游戏版本"):
+            encode_blueprint(blueprint, request)
+        request = PlanningRequest.from_dict(self.CONTROLLED)
+        with self.assertRaisesRegex(BlueprintCodeError, "未登记的配方 unknown@recipe"):
+            encode_blueprint(blueprint, request)
 
 
 if __name__ == "__main__":

@@ -115,7 +115,13 @@ function Workspace({ catalog, defaults }: WorkspaceProps) {
   }, [])
 
   const { plan, blueprint, report } = result ?? {}
-  const notices = [...(plan?.diagnostics ?? []), ...(result?.blueprint_code_diagnostics ?? []), ...issues(report)]
+  const [firstConflict, ...otherConflicts] = issues(report)
+  const notices = [...(plan?.diagnostics ?? []), ...(result?.blueprint_code_diagnostics ?? [])]
+  const unverified = [
+    result?.blueprint_code && '游戏兼容性尚未核验',
+    catalog.version && !catalog.version.community_build_verified && '社区数据构建未核验',
+  ].filter(Boolean).join(' · ')
+  const detailsCount = otherConflicts.length + notices.length
   const status = busy ? '正在计算…' : error ? '计算失败' : stale ? '结果已过期' : ''
 
   return <>
@@ -127,9 +133,22 @@ function Workspace({ catalog, defaults }: WorkspaceProps) {
         onCancel={invalidate} onRun={mode => run(settings, mode)}
         onReset={() => { setSettings(defaults); void run(defaults, 'generate') }} />}>
       <FactoryControls view={view} setView={setView} result={result} status={status} />
-      {(error || !status && notices.length > 0) &&
+      {(error || !status && (firstConflict || detailsCount || unverified)) &&
         <div role="alert" className="diagnostics">
-          {error || notices.map((n, i) => <p key={i}>{localizeDiagnostic(n)}</p>)}
+          {error ? <p className="font-semibold text-red-200">{error}</p> : <>
+            {firstConflict && <p className="font-semibold text-red-200">布局冲突 · {localizeDiagnostic(firstConflict)}</p>}
+            {detailsCount > 1 ? <details key={revision}>
+              <summary>{unverified && `${unverified} · `}诊断详情（{detailsCount} 条）</summary>
+              <div className="diagnostics-list" role="region" aria-label="诊断详情" tabIndex={0}>
+                {otherConflicts.map((message, i) => <p className="text-red-200" key={i}>{localizeDiagnostic(message)}</p>)}
+                {notices.map((message, i) => <p key={i}>{localizeDiagnostic(message)}</p>)}
+              </div>
+            </details> : <>
+              {unverified && <p>{unverified}</p>}
+              {otherConflicts[0] && <p className="text-red-200">{localizeDiagnostic(otherConflicts[0])}</p>}
+              {notices[0] && <p>{localizeDiagnostic(notices[0])}</p>}
+            </>}
+          </>}
         </div>}
       <div className="stage" key={revision} data-stale={!!status}>
         {plan && view === 'graph' &&

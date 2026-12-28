@@ -20,6 +20,39 @@ using Mafi.Core.Research;
 internal static class Program
 {
     private sealed record Options(string Managed, string Install, string Manifest, string ValTest, string Output, string? ValidateInput, string? ValidateOutput);
+    private sealed record LoadedVersions(string? Game, int? Save, int? Library, List<string> Gaps);
+
+    private sealed class ValidationResult(string key)
+    {
+        public string Key { get; } = key;
+        public bool GameParse { get; set; }
+        public bool? VersionMatch { get; set; }
+        public bool? SummaryExtracted { get; set; }
+        public int? LibraryVersion { get; set; }
+        public string? GameVersion { get; set; }
+        public int? CreatedInSaveVersion { get; set; }
+        public int ItemCount { get; set; }
+        public List<object> Prototypes { get; } = new();
+        public List<string> Errors { get; } = new();
+        public List<string> Warnings { get; } = new();
+        public bool Ok => GameParse && VersionMatch == true && SummaryExtracted == true;
+
+        public object ToReport() => new
+        {
+            key = Key,
+            ok = Ok,
+            GameParse,
+            VersionMatch,
+            SummaryExtracted,
+            Items = ItemCount,
+            libVersion = LibraryVersion,
+            gameVersion = GameVersion,
+            createdInSaveVersion = CreatedInSaveVersion,
+            prototypes = Prototypes,
+            Errors,
+            Warnings
+        };
+    }
 
     public static int Main(string[] args)
     {
@@ -37,7 +70,7 @@ internal static class Program
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine($"导出失败: {ex}");
+            Console.Error.WriteLine($"SDK 执行失败: {ex}");
             return 1;
         }
     }
@@ -46,35 +79,38 @@ internal static class Program
     private static int Run(Options options)
     {
         var db = GameLoader.LoadProtos();
+        var gaps = new List<string>();
+        var versions = new LoadedVersions(
+            ReadPublicStatic(typeof(GameVersion), "FULL_VERSION", gaps, "Mafi.GameVersion.FULL_VERSION"),
+            ReadPublicStaticInt(typeof(SaveVersion), "CURRENT_SAVE_VERSION", gaps, "Mafi.SaveVersion.CURRENT_SAVE_VERSION"),
+            ReadPublicStaticInt(typeof(BlueprintsLibrary), "LATEST_VERSION", gaps, "Mafi.Core.Entities.Blueprints.BlueprintsLibrary.LATEST_VERSION"),
+            gaps);
         if (options.ValidateInput is not null)
         {
             var context = new ConfigSerializationContext(
                 db,
                 new TileSurfaceDecalsSlimIdManager(db),
                 new TileSurfacesSlimIdManager(db));
-            return ValidateGenerated(context, options.ValidateInput, options.ValidateOutput!);
+            return ValidateGenerated(context, versions, options.ValidateInput, options.ValidateOutput!);
         }
 
         var manifestBuild = ReadSteamBuild(options.Manifest);
-        var gaps = new List<string>();
-        var gameVersion = ReadPublicStatic(typeof(GameVersion), "FULL_VERSION", gaps, "Mafi.GameVersion.FULL_VERSION");
-        var saveVersion = ReadPublicStaticInt(typeof(SaveVersion), "CURRENT_SAVE_VERSION", gaps, "Mafi.SaveVersion.CURRENT_SAVE_VERSION");
-        var libraryVersion = ReadPublicStaticInt(typeof(BlueprintsLibrary), "LATEST_VERSION", gaps, "Mafi.Core.Entities.Blueprints.BlueprintsLibrary.LATEST_VERSION");
 
         if (File.Exists(options.Output))
         {
-            var checkPath = Path.Combine(Path.GetTempPath(), $"coi-sdk-check-{Environment.ProcessId}.json");
-            var existing = JsonDocument.Parse(File.ReadAllText(options.Output)).RootElement;
+            var checkPath = Path.Combine(Path.GetTempPath(), $"coi-sdk-check-{Guid.NewGuid():N}.json");
+            using var existingDocument = JsonDocument.Parse(File.ReadAllText(options.Output));
+            var existing = existingDocument.RootElement;
             var existingGameVersion = existing.TryGetProperty("game_version", out var game) ? game.GetString() : null;
             var existingBuild = existing.TryGetProperty("steam_build", out var build) ? build.GetString() : null;
             var check = new
             {
                 output = options.Output,
-                game_version = new { expected = gameVersion, actual = existingGameVersion, matches = gameVersion == existingGameVersion },
+                game_version = new { expected = versions.Game, actual = existingGameVersion, matches = versions.Game == existingGameVersion },
                 steam_build = new { expected = manifestBuild, actual = existingBuild, matches = manifestBuild == existingBuild },
-                valid = gameVersion == existingGameVersion && manifestBuild == existingBuild
+                valid = versions.Game is not null && versions.Game == existingGameVersion && manifestBuild == existingBuild
             };
-            File.WriteAllText(checkPath, JsonSerializer.Serialize(check, new JsonSerializerOptions { WriteIndented = true }));
+            WriteNewJson(checkPath, check);
             Console.WriteLine($"目标已存在，版本核对写入 {checkPath}");
             return check.valid ? 0 : 1;
         }
@@ -82,10 +118,10 @@ internal static class Program
         var document = new
         {
             schema = 1,
-            game_version = gameVersion,
+            game_version = versions.Game,
             steam_build = manifestBuild,
-            save_version = saveVersion,
-            library_version = libraryVersion,
+            save_version = versions.Save,
+            library_version = versions.Library,
             machines = db.All<MachineProto>()
                 .OrderBy(p => p.Id.Value, StringComparer.Ordinal)
                 .ToDictionary(p => p.Id.Value, ExportMachine, StringComparer.Ordinal),
@@ -121,9 +157,7 @@ internal static class Program
             gaps = gaps.Distinct(StringComparer.Ordinal).ToArray()
         };
 
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(options.Output))!);
-        using var output = File.Create(options.Output);
-        JsonSerializer.Serialize(output, document, new JsonSerializerOptions { WriteIndented = true });
+        WriteNewJson(options.Output, document);
         Console.WriteLine($"已导出 {options.Output}");
         Console.WriteLine($"machines={document.machines.Count} transports={document.transports.Count} research={document.research.Length} build={manifestBuild}");
         return 0;
@@ -238,102 +272,168 @@ internal static class Program
         };
     }
 
-    private static int ValidateGenerated(ConfigSerializationContext context, string input, string output)
+    private static int ValidateGenerated(ConfigSerializationContext context, LoadedVersions versions, string input, string output)
     {
-        if (File.Exists(output))
-            throw new IOException($"验证输出已存在，拒绝覆盖: {output}");
-        var values = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(input))
-            ?? throw new InvalidDataException("验证输入不是 JSON 对象");
+        using var document = JsonDocument.Parse(File.ReadAllText(input));
+        if (document.RootElement.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException($"验证输入必须是 JSON 对象: {input}");
+
         var results = new List<object>();
         var failures = 0;
-        foreach (var pair in values)
+        foreach (var pair in document.RootElement.EnumerateObject())
         {
-            try
-            {
-                if (!BlueprintsLibrary.TryParseFromString(pair.Value, context, out string error, out IBlueprintItem item, out int libraryVersion))
-                {
-                    failures++;
-                    var errors = new[] { string.IsNullOrWhiteSpace(error) ? "蓝图解析失败" : error };
-                    Console.WriteLine($"{pair.Key} ok=false GameParse=false Items=0 Errors=1");
-                    results.Add(new { key = pair.Key, ok = false, GameParse = false, Items = 0, libVersion = libraryVersion, Errors = errors, Warnings = Array.Empty<string>() });
-                    continue;
-                }
-                if (item is not IBlueprint blueprint)
-                    throw new InvalidDataException($"解析结果不是 IBlueprint: {item.GetType().FullName}");
-
-                var summary = ExportBlueprintSummary(blueprint);
-                var errorsForVersion = new List<string>();
-                var currentGameVersion = ReadPublicStatic(typeof(GameVersion), "FULL_VERSION", errorsForVersion, "Mafi.GameVersion.FULL_VERSION");
-                if (!string.Equals(summary.GameVersion, currentGameVersion, StringComparison.Ordinal))
-                    errorsForVersion.Add($"游戏版本不匹配: blueprint={summary.GameVersion}, current={currentGameVersion}");
-                var currentSaveVersion = ReadPublicStaticInt(typeof(SaveVersion), "CURRENT_SAVE_VERSION", errorsForVersion, "Mafi.SaveVersion.CURRENT_SAVE_VERSION");
-                if (currentSaveVersion.HasValue && summary.CreatedInSaveVersion != currentSaveVersion.Value)
-                    errorsForVersion.Add($"存档版本不匹配: blueprint={summary.CreatedInSaveVersion}, current={currentSaveVersion.Value}");
-                var currentLibraryVersion = ReadPublicStaticInt(typeof(BlueprintsLibrary), "LATEST_VERSION", errorsForVersion, "Mafi.Core.Entities.Blueprints.BlueprintsLibrary.LATEST_VERSION");
-                if (currentLibraryVersion.HasValue && libraryVersion != currentLibraryVersion.Value)
-                    errorsForVersion.Add($"蓝图库版本不匹配: blueprint={libraryVersion}, current={currentLibraryVersion.Value}");
-                var ok = errorsForVersion.Count == 0;
-                if (!ok) failures++;
-                Console.WriteLine($"{pair.Key} ok={ok} GameParse=true Items={summary.Items.Length} Errors={errorsForVersion.Count}");
-                results.Add(new { key = pair.Key, ok, GameParse = true, Items = summary.Items.Length, libVersion = libraryVersion, gameVersion = summary.GameVersion, createdInSaveVersion = summary.CreatedInSaveVersion, prototypes = summary.Items, Errors = errorsForVersion.ToArray(), Warnings = Array.Empty<string>() });
-            }
-            catch (Exception ex)
-            {
+            var code = pair.Value.ValueKind == JsonValueKind.String ? pair.Value.GetString() : null;
+            var result = ValidateBlueprint(context, versions, pair.Name, code);
+            if (!result.Ok)
                 failures++;
-                var errors = new[] { $"验证异常: {ex.GetType().Name}: {ex.Message}" };
-                Console.WriteLine($"{pair.Key} ok=false GameParse=false Items=0 Errors=1");
-                results.Add(new { key = pair.Key, ok = false, GameParse = false, Items = 0, Errors = errors, Warnings = Array.Empty<string>() });
-            }
+            Console.WriteLine($"{result.Key} ok={result.Ok} GameParse={result.GameParse} VersionMatch={result.VersionMatch} SummaryExtracted={result.SummaryExtracted} Items={result.ItemCount} Errors={result.Errors.Count}");
+            results.Add(result.ToReport());
         }
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);
-        File.WriteAllText(output, JsonSerializer.Serialize(results, new JsonSerializerOptions { WriteIndented = true }));
-        Console.WriteLine($"验证 {values.Count - failures}/{values.Count} OK");
+
+        WriteNewJson(output, results);
+        Console.WriteLine($"验证 {results.Count - failures}/{results.Count} OK，报告写入 {output}");
         return failures == 0 ? 0 : 1;
     }
 
-    private sealed record BlueprintSummary(string GameVersion, int CreatedInSaveVersion, object[] Items);
-
-    private static BlueprintSummary ExportBlueprintSummary(IBlueprint blueprint)
+    private static ValidationResult ValidateBlueprint(ConfigSerializationContext context, LoadedVersions versions, string key, string? code)
     {
-        var items = blueprint.Items.Select(item =>
+        var result = new ValidationResult(key);
+        if (string.IsNullOrWhiteSpace(code))
         {
-            var proto = item.Prototype.Value;
-            if (!item.Transform.HasValue)
-                throw new InvalidDataException($"原型缺少公开 transform: {proto.Id.Value}");
-            var transform = item.Transform.Value;
-            var recipeData = item.Recipes ?? item.GetRecipesIncludingLocked();
-            var recipes = recipeData.HasValue ? recipeData.Value.ToArray().Select(recipe => recipe.Id.Value).ToArray() : Array.Empty<string>();
-            object? transport = null;
-            if (item.Trajectory.HasValue)
+            result.Errors.Add("验证输入必须是非空蓝图码字符串");
+            return result;
+        }
+
+        IBlueprintItem item;
+        try
+        {
+            result.GameParse = BlueprintsLibrary.TryParseFromString(code, context, out var error, out item, out var libraryVersion);
+            result.LibraryVersion = libraryVersion;
+            if (!result.GameParse)
             {
-                var trajectory = item.Trajectory.Value;
-                transport = new
-                {
-                    pivots = trajectory.Pivots.ToArray(),
-                    startDirection = trajectory.StartDirection.ToString(),
-                    endDirection = trajectory.EndDirection.ToString(),
-                    occupiedTiles = trajectory.OccupiedTiles.ToArray().Select(tile => new { x = tile.Position.X, y = tile.Position.Y, from = tile.FromRaw, verticalSize = tile.VerticalSizeRaw }).ToArray()
-                };
+                result.Errors.Add(string.IsNullOrWhiteSpace(error) ? "蓝图解析失败" : error);
+                return result;
             }
-            return new
+        }
+        catch (Exception ex)
+        {
+            result.Errors.Add($"蓝图解析异常: {ex.GetType().Name}: {ex.Message}");
+            return result;
+        }
+
+        if (item is not IBlueprint blueprint)
+        {
+            result.SummaryExtracted = false;
+            result.Errors.Add($"无法提取单张蓝图摘要: {item?.GetType().FullName}");
+            return result;
+        }
+
+        result.GameVersion = blueprint.GameVersion;
+        result.CreatedInSaveVersion = blueprint.CreatedInSaveVersion;
+        if (versions.Game is not null && !string.Equals(result.GameVersion, versions.Game, StringComparison.Ordinal))
+            result.Errors.Add($"游戏版本不匹配: blueprint={result.GameVersion}, current={versions.Game}");
+        if (versions.Save.HasValue && result.CreatedInSaveVersion != versions.Save)
+            result.Errors.Add($"存档版本不匹配: blueprint={result.CreatedInSaveVersion}, current={versions.Save}");
+        if (versions.Library.HasValue && result.LibraryVersion != versions.Library)
+            result.Errors.Add($"蓝图库版本不匹配: blueprint={result.LibraryVersion}, current={versions.Library}");
+        if (result.Errors.Count > 0)
+            result.VersionMatch = false;
+        else if (versions.Gaps.Count == 0)
+            result.VersionMatch = true;
+        result.Errors.AddRange(versions.Gaps);
+
+        var versionErrorCount = result.Errors.Count;
+        var items = blueprint.Items;
+        result.ItemCount = items.Length;
+        for (var i = 0; i < items.Length; i++)
+        {
+            var config = items[i];
+            var label = $"实体[{i}]";
+            try
             {
-                id = proto.Id.Value,
-                originalId = item.OriginalEntityId,
-                transform = new { x = transform.Position.X, y = transform.Position.Y, z = transform.Position.Z, rotation = transform.Rotation.AngleIndex, reflected = transform.IsReflected },
-                recipes,
-                transport
-            };
-        }).Cast<object>().ToArray();
-        return new BlueprintSummary(blueprint.GameVersion.ToString(), blueprint.CreatedInSaveVersion, items);
+                if (!config.Prototype.HasValue)
+                    throw new InvalidDataException("公开 API 未解析出原型");
+                var proto = config.Prototype.Value;
+                label += $" {proto.Id.Value}";
+                result.Prototypes.Add(ExportBlueprintEntity(config, proto, label, result.Warnings));
+            }
+            catch (Exception ex)
+            {
+                result.Errors.Add($"{label} 摘要提取失败: {ex.GetType().Name}: {ex.Message}");
+            }
+        }
+        result.SummaryExtracted = result.Errors.Count == versionErrorCount;
+        return result;
     }
 
-    private static object? ReadReportValue(object report, string property)
-        => report.GetType().GetProperty(property)?.GetValue(report);
-
-    private static List<string> ReadReportStrings(object report, string property)
+    private static object ExportBlueprintEntity(EntityConfigData item, Proto proto, string label, List<string> warnings)
     {
-        var value = ReadReportValue(report, property) as IEnumerable;
-        return value?.Cast<object>().Select(item => item?.ToString() ?? string.Empty).ToList() ?? new List<string>();
+        var transform = item.Transform;
+        var trajectory = item.Trajectory;
+        if (proto is TransportProto && !trajectory.HasValue)
+            throw new InvalidDataException("运输原型缺少公开 Trajectory");
+        if (!transform.HasValue && !trajectory.HasValue)
+            throw new InvalidDataException("实体缺少公开 Transform 和 Trajectory");
+
+        // Recipes 会过滤锁定项。离线摘要需要读取蓝图记录中可解析的配方。
+        var recipeData = item.GetRecipesIncludingLocked();
+        var recipes = recipeData?.ToArray().Select(recipe => recipe.Id.Value).ToArray();
+        if (proto is MachineProto && recipes is not { Length: > 0 })
+        {
+            recipes = null;
+            warnings.Add($"{label} 未取得配方 ID");
+        }
+
+        return new
+        {
+            id = proto.Id.Value,
+            originalId = item.OriginalEntityId?.Value,
+            transform = transform.HasValue ? ExportTransform(transform.Value) : null,
+            recipes,
+            transport = trajectory.HasValue ? ExportTrajectory(trajectory.Value) : null
+        };
+    }
+
+    private static object ExportTransform(TileTransform transform) => new
+    {
+        x = transform.Position.X,
+        y = transform.Position.Y,
+        z = transform.Position.Z,
+        rotation = transform.Rotation.AngleIndex,
+        reflected = transform.IsReflected
+    };
+
+    private static object ExportTrajectory(TransportTrajectory trajectory) => new
+    {
+        pivots = trajectory.Pivots.ToArray().Select(pivot => new { x = pivot.X, y = pivot.Y, z = pivot.Z }).ToArray(),
+        startDirection = new { x = trajectory.StartDirection.X, y = trajectory.StartDirection.Y, z = trajectory.StartDirection.Z },
+        endDirection = new { x = trajectory.EndDirection.X, y = trajectory.EndDirection.Y, z = trajectory.EndDirection.Z },
+        occupiedTiles = trajectory.OccupiedTiles.ToArray().Select(tile => new
+        {
+            x = tile.Position.X,
+            y = tile.Position.Y,
+            from = tile.FromRaw,
+            verticalSize = tile.VerticalSizeRaw
+        }).ToArray()
+    };
+
+    private static void WriteNewJson<T>(string path, T value)
+    {
+        var outputPath = Path.GetFullPath(path);
+        var parent = Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
+        var temporaryPath = Path.Combine(parent.FullName, $".coi-sdk-{Guid.NewGuid():N}.tmp");
+        var temporary = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write);
+        try
+        {
+            using (temporary)
+                JsonSerializer.Serialize(temporary, value, new JsonSerializerOptions { WriteIndented = true });
+            File.Move(temporaryPath, outputPath, overwrite: false);
+        }
+        catch
+        {
+            File.Delete(temporaryPath);
+            throw;
+        }
     }
 
     private static string? ReadPublicStatic(Type type, string field, List<string> gaps, string label)
@@ -373,6 +473,11 @@ internal static class Program
         if (!File.Exists(options.Manifest)) throw new FileNotFoundException("Steam manifest 不存在", options.Manifest);
         if (!File.Exists(options.ValTest)) throw new FileNotFoundException("ValTest.dll 不存在", options.ValTest);
         if (options.ValidateInput is not null && !File.Exists(options.ValidateInput)) throw new FileNotFoundException("验证输入不存在", options.ValidateInput);
+        var output = options.ValidateOutput ?? options.Output;
+        if (Directory.Exists(output))
+            throw new IOException($"输出路径为目录: {output}");
+        if (options.ValidateOutput is not null && File.Exists(output))
+            throw new IOException($"验证输出已存在: {output}");
     }
 
     private static Options ParseOptions(string[] args)
@@ -398,8 +503,8 @@ internal static class Program
         }
         if (managed is null || install is null || manifest is null || valTest is null || output is null)
             throw new ArgumentException("必须提供 --managed --install --manifest --valtest --output");
-        if (validateInput is not null && validateOutput is null)
-            throw new ArgumentException("使用 --validate 时必须提供 --validate-output");
+        if ((validateInput is null) != (validateOutput is null))
+            throw new ArgumentException("--validate 和 --validate-output 必须同时提供");
         return new Options(managed, install, manifest, valTest, output, validateInput, validateOutput);
     }
 

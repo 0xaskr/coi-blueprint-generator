@@ -198,6 +198,59 @@ async function serveCode(page: Page, change: (result: Result) => void, data = ca
   })
 }
 
+test('同侧外接物料卡按端口高度避让，虚线仍指向实际端口', async ({ page }) => {
+  await serveCode(page, result => {
+    const { blueprint, plan } = result
+    const entity = blueprint!.entities[0]
+    entity.position = [12, 6, 0]
+    entity.ports = [
+      { id: 'in:raw', material: 'raw', direction: 3, offset: [0, 1, 0] },
+      { id: 'in:part', material: 'part', direction: 3, offset: [0, 0, 0] },
+    ]
+    blueprint!.entities = [entity]
+    blueprint!.connections = []
+    const run = plan!.recipe_runs.find(run => run.recipe_id === entity.recipe)!
+    plan!.recipe_runs = [{ ...run, machine_count: 1, input_rates: { raw: 3, part: 1 } }]
+    plan!.external_inputs = { raw: 3, part: 1 }
+    plan!.net_outputs = {}
+    result.report = { valid: true, issues: [] }
+  })
+  await page.goto('/?data=coi')
+  await expectFit(page, 1)
+  const cards = page.locator('.blueprint-terminal')
+  await expect(cards).toHaveCount(2)
+  const upper = await cards.filter({ hasText: '压片' }).boundingBox()
+  const lower = await cards.filter({ hasText: '原料' }).boundingBox()
+  expect(upper!.y + upper!.height).toBeLessThan(lower!.y)
+  for (const [material, y] of [['压片', 6], ['原料', 7]] as const) {
+    const wire = page.locator('.blueprint-wire[data-kind="external"]').filter({ hasText: material }).locator('polyline')
+    await expect(wire).toHaveAttribute('stroke-dasharray', '.4 .3')
+    await expect(wire).toHaveAttribute('points', new RegExp(` 12,${y}$`))
+  }
+})
+
+test('长诊断可展开滚动，冲突和未核验提示始终可见', async ({ page }) => {
+  await serveCode(page, result => {
+    result.report = { valid: false, issues: [{ message: '设备重叠' }] }
+    result.plan!.diagnostics = Array.from({ length: 12 }, (_, index) => `测试诊断 ${index + 1}`)
+  })
+  await page.goto('/?data=coi')
+  const alert = page.getByRole('alert')
+  await expect(alert.getByText('布局冲突 · 设备重叠')).toBeVisible()
+  const summary = alert.locator('summary')
+  await expect(summary).toContainText('游戏兼容性尚未核验')
+  const last = alert.getByText('测试诊断 12', { exact: true })
+  await expect(last).toBeHidden()
+  await summary.click()
+  const list = alert.getByRole('region', { name: '诊断详情' })
+  await expect.poll(() => list.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true)
+  await list.focus()
+  await page.keyboard.press('End')
+  await expect(last).toBeInViewport()
+  await summary.click()
+  await expect(last).toBeHidden()
+})
+
 test('预览保留错位线路的原始端点，按镜像和旋转定位端口并去重', async ({ page }) => {
   await serveCode(page, result => {
     const { entities, connections } = result.blueprint!

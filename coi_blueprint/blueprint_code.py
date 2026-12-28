@@ -2,8 +2,7 @@
 
 COI 的蓝图文本不是项目内部 JSON，而是 ``B<base64 长度>:<base64>``。
 本模块只实现已有库 7 样本中确认过的字段顺序和 varint 编码，保持编码器
-与 ``bpforge`` 的 Writer 一致。端口偏移和碰撞规则不在公开规则包中，因此
-线路使用布局器生成的格点路径，并把这项限制作为诊断返回。
+与 ``bpforge`` 的 Writer 一致。真实规则的设备与运输由原型快照布局限定。
 """
 
 from __future__ import annotations
@@ -15,9 +14,9 @@ from typing import Any, Mapping
 
 from .blueprint import Blueprint, Connection, Entity, Point
 from .geometry import GeometryValidator, ValidationReport
-from .layout import native_layout_matches
+from .layout import is_game_rule_package, native_layout_diagnostic
 from .production import PlanningRequest
-from .transport import choose_transport
+from .transport import transport_prototype
 
 
 class BlueprintCodeError(ValueError):
@@ -77,20 +76,17 @@ class BlobWriter:
             write_value(value)
 
 
-def _transform_blob(entity: Entity) -> bytes:
+def _transform_blob(entity: Entity, *, y_origin: int | None) -> bytes:
     writer = BlobWriter()
-    bounds = entity.metadata.get("native_bounds") if isinstance(entity.metadata, Mapping) else None
-    if isinstance(bounds, (list, tuple)) and len(bounds) == 4:
-        left, _right, _bottom, top = (int(value) for value in bounds)
+    if y_origin is not None:
+        left, _right, _bottom, top = entity.metadata["native_bounds"]
         writer.i(entity.x - left)
-        writer.i(-(entity.y + top))
+        writer.i(y_origin - entity.y - top)
     else:
         writer.i(entity.x)
         writer.i(-entity.y)
     writer.i(entity.z)
     writer.i(entity.rotation)
-    if entity.mirror:
-        raise BlueprintCodeError(f"设备 {entity.id} 使用了未经验证的 mirror")
     writer.u(0)
     return bytes(writer.data_bytes)
 
@@ -106,70 +102,33 @@ def _unit_step(first: Point, second: Point) -> Point:
     return tuple((value > 0) - (value < 0) for value in delta)  # type: ignore[return-value]
 
 
-def _shrink_path(path: list[Point]) -> tuple[list[Point], Point, Point]:
+def _transport_path(connection: Connection, *, y_origin: int = 0) -> tuple[list[Point], Point, Point]:
     """从端口各缩进一格，保留原折线主点而不逐格展开长线。"""
+    path = connection.path
     if len(path) < 2:
-        raise BlueprintCodeError("运输路径至少需要两个端点")
-    for first, second in zip(path, path[1:]):
-        _unit_step(first, second)
-    points = list(path)
-    first_step = _unit_step(points[0], points[1])
-    last_step = _unit_step(points[-2], points[-1])
-    first_distance = max(abs(points[1][index] - points[0][index]) for index in range(3))
-    if first_distance == 1:
+        raise BlueprintCodeError(f"线路 {connection.id} 至少需要两个端点")
+    first_step = _unit_step(path[0], path[1])
+    last_step = _unit_step(path[-2], path[-1])
+    first = _add(path[0], first_step)
+    last = _add(path[-1], last_step, -1)
+    if first == last or (len(path) == 2 and (first == path[-1] or last == path[0])):
+        raise BlueprintCodeError(f"线路 {connection.id} 缩进后少于两个输送格")
+    points = [first, *path[1:-1], last]
+    if points[0] == points[1]:
         points.pop(0)
-    else:
-        points[0] = _add(points[0], first_step)
-    last_distance = max(abs(points[-1][index] - points[-2][index]) for index in range(3))
-    if last_distance == 1:
+    if points[-1] == points[-2]:
         points.pop()
-    else:
-        points[-1] = _add(points[-1], tuple(-value for value in last_step))
-    if len(points) < 2 or any(left == right for left, right in zip(points, points[1:])):
-        raise BlueprintCodeError("运输路径缩进后少于两个输送格")
-    return points, tuple(-value for value in first_step), last_step
-
-
-def _transport_path(blueprint: Blueprint, connection: Connection) -> tuple[list[Point], Point, Point]:
-    source = blueprint.entity(connection.source_entity)
-    target = blueprint.entity(connection.target_entity)
-    if source is None or target is None:
-        raise BlueprintCodeError(f"线路 {connection.id} 引用了不存在的设备")
-    source_port = source.port(connection.source_port)
-    target_port = target.port(connection.target_port)
-    if source_port is None or target_port is None:
-        raise BlueprintCodeError(f"线路 {connection.id} 引用了不存在的端口")
-
-    points, start_direction, end_direction = _shrink_path(connection.path)
-    if points[0] == points[-1]:
-        raise BlueprintCodeError(f"线路 {connection.id} 没有可编码路径")
-    route = [(int(point[0]), -int(point[1]), int(point[2])) for point in points]
-    if len(route) < 2 or any(left == right for left, right in zip(route, route[1:])):
-        raise BlueprintCodeError(f"线路 {connection.id} 没有可编码路径")
-    return route, (int(start_direction[0]), -int(start_direction[1]), int(start_direction[2])), \
-        (int(end_direction[0]), -int(end_direction[1]), int(end_direction[2]))
-
-
-def _transport_prototype(shape: str, tier: int) -> str | None:
-    if shape == "FlatConveyor":
-        return f"FlatConveyorT{max(1, min(3, tier))}"
-    if shape == "LooseMaterialConveyor":
-        return "LooseMaterialConveyor" if tier <= 1 else f"LooseMaterialConveyorT{max(2, min(4, tier))}"
-    if shape == "Pipe":
-        return f"PipeT{max(1, min(4, tier))}"
-    if shape == "MoltenMetalChannel":
-        return shape
-    return None
+    route = [(x, y_origin - y, z) for x, y, z in points]
+    return route, (-first_step[0], first_step[1], -first_step[2]), (last_step[0], -last_step[1], last_step[2])
 
 
 def _recipe_id(entity: Entity, request: PlanningRequest) -> str | None:
     if not entity.recipe:
         return None
     for recipe in request.recipes:
-        if recipe.id == entity.recipe:
+        if recipe.id == entity.recipe and recipe.machine == entity.prototype:
             return recipe.source_recipe_id or recipe.id
-    # 供外部手工构造 Blueprint 使用。真实规则包中的配方会在上面命中。
-    return entity.recipe.split("@", 1)[0]
+    raise BlueprintCodeError(f"设备 {entity.id} 引用了未登记的配方 {entity.recipe}")
 
 
 @dataclass(frozen=True)
@@ -190,40 +149,46 @@ def encode_blueprint(
 ) -> BlueprintCodeResult:
     """把内部蓝图编码成可粘贴到 COI 的蓝图字符串。"""
 
-    if not request.game_version or not request.product_shapes:
-        raise BlueprintCodeError("当前规则不是 COI 规则包，无法生成游戏蓝图码")
+    snapshot = request.prototype_snapshot
+    if snapshot is None and is_game_rule_package(request):
+        raise BlueprintCodeError("当前 COI 规则包缺少原型快照，保留预览")
+    if not request.game_version or request.game_version == "unknown":
+        raise BlueprintCodeError("缺少游戏版本，无法生成游戏蓝图码")
     if not blueprint.entities:
         raise BlueprintCodeError("蓝图没有设备，无法生成游戏蓝图码")
     if blueprint.height != 1:
         raise BlueprintCodeError("当前编码器只支持单层 z=0 布局，保留预览但拒绝生成蓝图码")
-    if request.prototype_snapshot is not None:
-        if request.prototype_snapshot.get("library_version") != 7:
+    for entity in blueprint.entities:
+        if entity.mirror:
+            raise BlueprintCodeError(f"设备 {entity.id} 使用了未经验证的镜像")
+    if snapshot is not None:
+        if snapshot.get("library_version") != 7:
             raise BlueprintCodeError("原型快照 library_version 不是已支持的 7，无法生成游戏蓝图码")
-        if request.prototype_snapshot.get("save_version") is None:
+        header_save = snapshot.get("save_version")
+        if header_save is None:
             raise BlueprintCodeError("原型快照没有已核验的 save_version，无法生成游戏蓝图码")
-        if blueprint.metadata.get("layout_mode") != "native_snapshot":
-            raise BlueprintCodeError("当前快照布局超出已支持的真实端口切片，保留预览但拒绝生成蓝图码")
-        if not native_layout_matches(request, blueprint):
-            raise BlueprintCodeError("蓝图几何或端口绑定与当前原型快照不一致，无法生成蓝图码")
-    if request.blueprint_save is None:
-        raise BlueprintCodeError("缺少已核验的 blueprint_save，无法生成游戏蓝图码")
+        diagnostic = native_layout_diagnostic(request, blueprint)
+        if diagnostic:
+            raise BlueprintCodeError(diagnostic)
+        header_version = snapshot["game_version"]
+        # 运输占格使用非负坐标，设备和轨迹共用这个矩形内的 y 原点。
+        y_origin = blueprint.length - 1
+        evidence = "设备占格、配方端口和运输容量来自同一原型快照，外接进出料仅作示意。实际放置和产量尚未验证"
+    else:
+        header_save = request.blueprint_save
+        if header_save is None:
+            raise BlueprintCodeError("缺少已核验的 blueprint_save，无法生成游戏蓝图码")
+        header_version = request.game_version
+        y_origin = None
+        evidence = "受控模板实验未使用原型快照，设备端口和运输容量未按原版核验"
     # 外部传入的报告不参与安全判定，始终校验当前蓝图对象。
     report = GeometryValidator().validate(blueprint)
     if not report.valid:
-        details = "; ".join(issue.message for issue in report.issues[:3])
-        raise BlueprintCodeError(f"几何校验未通过，无法生成游戏蓝图码: {details}")
-    tier_raw = request.preferences.get("transport_tier", request.preferences.get("belt_tier", 3))
-    try:
-        tier = int(tier_raw)
-    except (TypeError, ValueError):
-        tier = 3
-    header_version = request.prototype_snapshot.get("game_version", request.game_version) if request.prototype_snapshot else request.game_version
-    header_save = request.prototype_snapshot.get("save_version", request.blueprint_save) if request.prototype_snapshot else request.blueprint_save
-    if header_save is None:
-        raise BlueprintCodeError("缺少蓝图存档版本，无法生成游戏蓝图码")
+        details = "，".join(issue.message for issue in report.issues[:3])
+        raise BlueprintCodeError(f"几何校验未通过，{details}")
     diagnostics = [
-        f"蓝图码使用库 7 编码，game_version={header_version}，save={header_save}，当前未经本机游戏导入验证",
-        "规则包没有当前版本的端口偏移和碰撞数据，设备位置与运输连接需要在游戏中复核",
+        f"蓝图码使用库 7 编码，game_version={header_version}，save={header_save}。游戏内导入尚未验证",
+        evidence,
     ]
 
     writer = BlobWriter()
@@ -235,13 +200,12 @@ def encode_blueprint(
     writer.string(description or "COI 规划器生成。外部物料边界需要在游戏内连接到进料或出料设施。")
     writer.u(len(blueprint.entities) + len(blueprint.connections))
 
-    transport_count = 0
     for entity in blueprint.entities:
         ints: dict[str, int] = {}
         bools: dict[str, bool] = {}
         strings: dict[str, str] = {"Prototype": entity.prototype}
         lists: dict[str, list[str]] = {}
-        blobs: dict[str, bytes] = {"Transform": _transform_blob(entity)}
+        blobs: dict[str, bytes] = {"Transform": _transform_blob(entity, y_origin=y_origin)}
         # JS's chained assignment `Input = Output = 2` inserts Output first.
         # Keep that order so payloads match bpforge samples byte-for-byte.
         ints["LogisticsOutputMode"] = 2
@@ -258,24 +222,12 @@ def encode_blueprint(
 
     for connection in blueprint.connections:
         material = connection.material or ""
-        shape = request.product_shapes.get(material)
-        snapshot = request.prototype_snapshot or {"transports": {
-            "FlatConveyorT1": 1, "FlatConveyorT2": 1, "FlatConveyorT3": 1,
-            "LooseMaterialConveyor": 1, "LooseMaterialConveyorT2": 1,
-            "LooseMaterialConveyorT3": 1, "LooseMaterialConveyorT4": 1,
-            "PipeT1": 1, "PipeT2": 1, "PipeT3": 1, "PipeT4": 1,
-            "MoltenMetalChannel": 1,
-        }}
-        selected = choose_transport(snapshot, shape or "", tier)
-        prototype = selected[0] if selected else None
+        prototype = connection.transport if snapshot is not None else transport_prototype(
+            request.product_shapes.get(material), request.preferences,
+        )
         if prototype is None:
-            diagnostics.append(f"线路 {connection.id} 的物料 {material} 没有可用的 COI 运输原型，已跳过")
-            continue
-        try:
-            path, start_direction, target_direction = _transport_path(blueprint, connection)
-        except BlueprintCodeError as exc:
-            diagnostics.append(str(exc))
-            continue
+            raise BlueprintCodeError(f"线路 {connection.id} 的物料 {material} 没有可用的 COI 运输原型")
+        path, start_direction, target_direction = _transport_path(connection, y_origin=y_origin or 0)
         trajectory = BlobWriter()
         for value in start_direction + target_direction:
             trajectory.i(value)
@@ -289,15 +241,6 @@ def encode_blueprint(
         writer.map({"Prototype": prototype}, writer.string)
         writer.map({}, lambda value: None)
         writer.map({"Trajectory": bytes(trajectory.data_bytes)}, writer.raw)
-        transport_count += 1
-
-    # The entity count is part of the payload and must include only encoded
-    # entities. We write the count before knowing which unsupported routes are
-    # skipped, so only unsupported route omissions are allowed after the count.
-    # COI tolerates an empty route list only if the count is exact, therefore
-    # reject that case instead of emitting a malformed payload.
-    if transport_count != len(blueprint.connections):
-        raise BlueprintCodeError("有线路无法编码为 COI 运输实体")
 
     for _ in range(8):
         writer.u(0)
@@ -311,5 +254,5 @@ def encode_blueprint(
         code=f"B{len(encoded)}:{encoded}",
         diagnostics=tuple(diagnostics),
         entity_count=len(blueprint.entities) + len(blueprint.connections),
-        transport_count=transport_count,
+        transport_count=len(blueprint.connections),
     )

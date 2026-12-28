@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any, Mapping
 
 
@@ -21,31 +22,31 @@ def normalize_shape(value: Any) -> str | None:
     return _SHAPES.get(str(value))
 
 
-def choose_transport(snapshot: Mapping[str, Any], shape: Any, tier: Any) -> tuple[str, float] | None:
-    """返回运输原型和快照容量，缺少明确快照记录时返回 None。"""
-
+def transport_prototype(shape: Any, preferences: Mapping[str, Any]) -> str | None:
     normalized = normalize_shape(shape)
     if normalized is None:
         return None
+    tier = preferences.get("transport_tier", preferences.get("belt_tier", 3))
     try:
         level = max(1, int(tier))
-    except (TypeError, ValueError):
-        level = 1
+    except (TypeError, ValueError, OverflowError):
+        level = 3
     if normalized == "FlatConveyor":
-        prototype = f"FlatConveyorT{min(3, level)}"
-    elif normalized == "LooseMaterialConveyor":
-        prototype = "LooseMaterialConveyor" if level <= 1 else f"LooseMaterialConveyorT{min(4, max(2, level))}"
-    elif normalized == "Pipe":
-        prototype = f"PipeT{min(4, level)}"
-    else:
-        prototype = normalized
+        return f"FlatConveyorT{min(3, level)}"
+    if normalized == "LooseMaterialConveyor":
+        return normalized if level == 1 else f"{normalized}T{min(4, level)}"
+    if normalized == "Pipe":
+        return f"PipeT{min(4, level)}"
+    return normalized
+
+
+def transport_capacity(snapshot: Mapping[str, Any], prototype: str) -> float | None:
+    """只使用所选原型在快照中的正容量。"""
     transports = snapshot.get("transports", {})
     if not isinstance(transports, Mapping) or prototype not in transports:
         return None
     try:
         capacity = float(transports[prototype])
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
-    if capacity <= 0:
-        return None
-    return prototype, capacity
+    return capacity if math.isfinite(capacity) and capacity > 0 else None

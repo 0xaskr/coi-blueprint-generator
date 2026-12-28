@@ -43,6 +43,23 @@ class LayoutTests(unittest.TestCase):
         self.assertIsNone(infeasible["report"])
         self.assertIsNone(infeasible["blueprint_code"])
 
+    def test_game_rule_package_without_snapshot_keeps_preview_and_blocks_code(self):
+        result = generate_from_dict({
+            "rules": {
+                "rule_package": "coi-controlled",
+                "game_version": "controlled",
+                "blueprint_save": 363,
+                "product_shapes": {"A": "FlatConveyor"},
+                "machines": [{"id": "m"}],
+                "recipes": [{"id": "r", "machine": "m", "outputs": {"A": 1}}],
+            },
+            "targets": {"A": 1},
+        })
+        self.assertTrue(result["report"]["valid"])
+        self.assertIsNone(result["blueprint_code"])
+        self.assertIn("COI 规则包缺少原型快照", result["blueprint_code_diagnostics"][0])
+        self.assertEqual(result["blueprint"]["entities"][0]["ports"], [])
+
 
 if __name__ == "__main__":
     unittest.main()
