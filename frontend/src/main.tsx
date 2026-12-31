@@ -9,8 +9,8 @@ import { Graph } from './graph/Graph'
 import { Balance } from './Balance'
 import { Layout } from './Layout'
 import { DataDialog, issues } from './DataDialog'
-import { SextantMark } from './Icons'
-import { localizeDiagnostic, setCatalog, solve, type Catalog, type Settings, type Result } from './model'
+import { BlueprintMark } from './Icons'
+import { exportableCode, localizeDiagnostic, recipeInfo, setCatalog, solve, type Catalog, type Settings, type Result } from './model'
 
 type WorkspaceProps = { catalog: Catalog; defaults: Settings }
 const coi = new URLSearchParams(window.location.search).get('data') === 'coi'
@@ -47,7 +47,7 @@ function App() {
 
   if (workspace) return <Workspace {...workspace} />
   return <main className="m-auto grid gap-4 max-w-lg p-5">
-    <h1 className="flex items-center gap-2 text-lg font-semibold"><SextantMark /> COI 蓝图规划器</h1>
+    <h1 className="flex items-center gap-2 text-lg font-semibold"><BlueprintMark /> COI 蓝图规划器</h1>
     {error ? <>
       <div role="alert" className="grid gap-2">
         <h2>{coi ? 'COI 规则包加载失败' : '合成示例加载失败'}</h2>
@@ -57,6 +57,21 @@ function App() {
       <button className="action primary" onClick={() => { setError(''); setAttempt(n => n + 1) }}>重试加载</button>
     </> : <p role="status">正在加载{coi ? ' COI 规则包' : '合成示例'}…</p>}
   </main>
+}
+
+function Calculation({ cancel }: { cancel: () => void }) {
+  const [seconds, setSeconds] = useState(0)
+  useEffect(() => {
+    const start = performance.now()
+    const timer = setInterval(() => setSeconds(Math.floor((performance.now() - start) / 1000)), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  if (!seconds) return null
+  return <div className="calculation">
+    <span className="size-4 rounded-full border-2 border-teal-300 border-t-transparent motion-safe:animate-spin"/>
+    已计算 {seconds} 秒
+    <button className="text-teal-300" onClick={cancel} title="停止等待结果，本地计算可能继续执行">取消等待</button>
+  </div>
 }
 
 function Workspace({ catalog, defaults }: WorkspaceProps) {
@@ -114,29 +129,44 @@ function Workspace({ catalog, defaults }: WorkspaceProps) {
     return () => desktop.removeEventListener('change', resize)
   }, [])
 
-  const { plan, blueprint, report } = result ?? {}
+  const { plan, blueprint, report, footprint } = result ?? {}
   const [firstConflict, ...otherConflicts] = issues(report)
-  const notices = [...(plan?.diagnostics ?? []), ...(result?.blueprint_code_diagnostics ?? [])]
+  const notices = [...(result?.blueprint_code_diagnostics ?? []), ...(plan?.diagnostics ?? [])]
+  const blocked = blueprint?.metadata?.layout_mode === 'native_preview'
+  const reason = blocked ? notices.shift() : undefined
+  const nativeRates = !!plan?.recipe_runs.length &&
+    plan.recipe_runs.every(run => recipeInfo(run.recipe_id)?.rate_source === 'prototype_snapshot')
   const unverified = [
+    blocked && '未生成游戏蓝图码',
     result?.blueprint_code && '游戏兼容性尚未核验',
-    catalog.version && !catalog.version.community_build_verified && '社区数据构建未核验',
+    catalog.version && !nativeRates && !catalog.version.community_build_verified && '社区数据构建未核验',
   ].filter(Boolean).join(' · ')
   const detailsCount = otherConflicts.length + notices.length
   const status = busy ? '正在计算…' : error ? '计算失败' : stale ? '结果已过期' : ''
 
   return <>
-    <ZoneHeader catalog={catalog} toggle={toggle} disabled={!result || !!status} open={open} />
+    <ZoneHeader catalog={catalog} toggle={toggle} disabled={!result || !!status} code={exportableCode(result)} open={open} />
     <Factory expanded={expanded} toggle={toggle}
       sidebar={<Sidebar settings={settings} plan={status ? undefined : plan} busy={busy}
         error={error}
         onEdit={change => { invalidate(); setSettings({ ...settings, ...change }) }}
         onCancel={invalidate} onRun={mode => run(settings, mode)}
+        onExample={example => { setSettings(example); void run(example, 'generate') }}
         onReset={() => { setSettings(defaults); void run(defaults, 'generate') }} />}>
       <FactoryControls view={view} setView={setView} result={result} status={status} />
-      {(error || !status && (firstConflict || detailsCount || unverified)) &&
+      <div className="stage" key={revision} data-stale={!!status}>
+        {busy && <Calculation cancel={invalidate} />}
+        {plan && view === 'graph' &&
+          <ReactFlowProvider><Graph plan={plan}/></ReactFlowProvider>}
+        {view === 'layout' && blueprint && report && plan &&
+          <Layout blueprint={blueprint} report={report} plan={plan} footprint={footprint}/>}
+        {plan && view === 'balance' && <Balance plan={plan}/>}
+      </div>
+      {(error || !status && (firstConflict || reason || detailsCount || unverified)) &&
         <div role="alert" className="diagnostics">
           {error ? <p className="font-semibold text-red-200">{error}</p> : <>
             {firstConflict && <p className="font-semibold text-red-200">布局冲突 · {localizeDiagnostic(firstConflict)}</p>}
+            {reason && <p className="font-semibold text-amber-200">{localizeDiagnostic(reason)}</p>}
             {detailsCount > 1 ? <details key={revision}>
               <summary>{unverified && `${unverified} · `}诊断详情（{detailsCount} 条）</summary>
               <div className="diagnostics-list" role="region" aria-label="诊断详情" tabIndex={0}>
@@ -150,12 +180,6 @@ function Workspace({ catalog, defaults }: WorkspaceProps) {
             </>}
           </>}
         </div>}
-      <div className="stage" key={revision} data-stale={!!status}>
-        {plan && view === 'graph' &&
-          <ReactFlowProvider><Graph plan={plan}/></ReactFlowProvider>}
-        {view === 'layout' && blueprint && report && plan && <Layout blueprint={blueprint} report={report} plan={plan}/>}
-        {plan && view === 'balance' && <Balance plan={plan}/>}
-      </div>
     </Factory>
     {dialog && <DataDialog result={dialog === 'export' ? result : undefined} close={() => open(undefined)}/>}
   </>

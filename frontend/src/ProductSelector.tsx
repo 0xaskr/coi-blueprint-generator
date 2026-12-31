@@ -13,12 +13,13 @@ type ProductSelectorProps = {
 
 export default function ProductSelector({ available, onSelect, onClose }: ProductSelectorProps) {
   const [searchTerm, setSearchTerm] = useState('')
-  const results = materials.filter(id => materialName(id).includes(searchTerm.trim()))
+  const query = searchTerm.trim().toLowerCase()
+  const results = materials.filter(id => materialName(id).toLowerCase().includes(query) || id.toLowerCase().includes(query))
   return <SelectorDialog title="选择物品" isOpen setIsOpen={onClose} widthClassName="w-96 max-w-[95vw]">
     <div className="flex px-4 py-2 mb-3 rounded border border-gray-700 bg-gray-700/30">
       <MagnifyingGlassIcon className="w-5 text-gray-400 mr-3" />
       <input type="search" className="w-full outline-none bg-transparent" data-autofocus
-        aria-label="搜索物品" placeholder="搜索物品" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} />
+        aria-label="搜索物品" placeholder="输入物品名称或 ID" value={searchTerm} onChange={e => setSearchTerm(e.target.value)} />
     </div>
     <div className="grid grid-cols-2 gap-2 mb-2">
       {results.map(id => (

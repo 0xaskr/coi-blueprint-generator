@@ -1,0 +1,133 @@
+{
+  "steam_build": "27648622",
+  "cases": {
+    "542.15": {
+      "request": {
+        "game_data": true,
+        "layout_iterations": 30000,
+        "targets": {
+          "Product_Steel": 48
+        },
+        "external_supply": {
+          "Product_Water": 24,
+          "Product_IronOre": 120,
+          "Product_Coal": 48
+        },
+        "locked_recipes": {
+          "Product_Oxygen": "AirSeparation",
+          "Product_MoltenSteel": "SteelSmelting",
+          "Product_Steel": "SteelCastingCooled@CasterCooled",
+          "Product_MoltenIron": "IronSmeltingT1Coal"
+        },
+        "preferences": {
+          "transport_tier": 1
+        }
+      },
+      "xy": [
+        100,
+        17
+      ],
+      "warehouses": 24,
+      "smokestacks": 8,
+      "rates": {
+        "inputs": {
+          "Product_Coal": 48.0,
+          "Product_IronOre": 120.0,
+          "Product_Water": 24.0
+        },
+        "outputs": {
+          "Product_Nitrogen": 72.0,
+          "Product_Slag": 48.0,
+          "Product_Steel": 48.0
+        }
+      },
+      "exhaust": 192
+    },
+    "542.16": {
+      "request": {
+        "game_data": true,
+        "layout_iterations": 30000,
+        "targets": {
+          "Product_Steel": 96
+        },
+        "external_supply": {
+          "Product_Water": 48,
+          "Product_IronOreCrushed": 192,
+          "Product_Limestone": 24,
+          "Product_Coal": 60
+        },
+        "locked_recipes": {
+          "Product_MoltenSteel": "SteelSmeltingT2",
+          "Product_Steel": "SteelCastingCooled@CasterCooledT2",
+          "Product_Oxygen": "AirSeparation",
+          "Product_MoltenIron": "IronSmeltingT2"
+        },
+        "preferences": {
+          "transport_tier": 1
+        }
+      },
+      "xy": [
+        17,
+        105
+      ],
+      "warehouses": 28,
+      "smokestacks": 8,
+      "rates": {
+        "inputs": {
+          "Product_Coal": 60.0,
+          "Product_IronOreCrushed": 192.0,
+          "Product_Limestone": 24.0,
+          "Product_Water": 48.0
+        },
+        "outputs": {
+          "Product_Nitrogen": 72.0,
+          "Product_Slag": 72.0,
+          "Product_Steel": 96.0
+        }
+      },
+      "exhaust": 288
+    },
+    "425.1": {
+      "request": {
+        "game_data": true,
+        "layout_iterations": 30000,
+        "targets": {
+          "Product_Steel": 72
+        },
+        "external_supply": {
+          "Product_IronOre": 180,
+          "Product_Coal": 72,
+          "Product_Water": 36
+        },
+        "locked_recipes": {
+          "Product_MoltenSteel": "SteelSmelting",
+          "Product_MoltenIron": "IronSmeltingT1Coal",
+          "Product_Steel": "SteelCastingCooled@CasterCooled",
+          "Product_Oxygen": "AirSeparation"
+        },
+        "preferences": {
+          "transport_tier": 2
+        }
+      },
+      "xy": [
+        150,
+        17
+      ],
+      "warehouses": 36,
+      "smokestacks": 12,
+      "rates": {
+        "inputs": {
+          "Product_Coal": 72.0,
+          "Product_IronOre": 180.0,
+          "Product_Water": 36.0
+        },
+        "outputs": {
+          "Product_Nitrogen": 108.0,
+          "Product_Slag": 72.0,
+          "Product_Steel": 72.0
+        }
+      },
+      "exhaust": 288
+    }
+  }
+}

@@ -1,0 +1,303 @@
+{
+  "game": "0.8.9",
+  "build": "27648622",
+  "source": {
+    "4871": "103e6845afcf9039fb5765106928bc0126625e049d53c72826f39c8feeaefd8e",
+    "4873": "5af466fb5e939e663b133045be71a0a646c3ee50405b8d9276680cb25c54db87",
+    "4874": "b66e443e72a125f652aa745a8ac020e743d91dbdf804f82e87dd8d92e8c4f1d1",
+    "4875": "cb1dc52ff982adbd62a1a8bfe056f5daa8d3efe703e90de8228702ff65529c83",
+    "4876": "db4271542b67feade6262015569de9dd0e11235861af08251905e7706230a326",
+    "4877": "e22d7e7f590bafd4b2f35ff33490f8be7a68d6ef96f46262ee3f596bc6137b2a",
+    "4878": "7659bd7c179401320f405a3aba6137032f26beb85947c3006a8e5f763c238118",
+    "4879": "2a8965b16174e42fc274c6a7fd97f68ffaef55759a13dd720eacfa0af1f0c141"
+  },
+  "samples": {
+    "4871.0": {
+      "human": [
+        228,
+        124
+      ],
+      "note": "作者标注净发电 400 MW。需要反应堆、汽轮机与发电机联算，当前生成器不能按电力目标建厂。",
+      "label": "二级核电厂 · 400 MW"
+    },
+    "4873.0": {
+      "human": [
+        80,
+        87
+      ],
+      "note": "水厂含海岸泵、排海口与管道供给源，作者注明需启动水。缺少地形及启动边界。",
+      "label": "水厂"
+    },
+    "4874.10": {
+      "human": [
+        194,
+        147
+      ],
+      "note": "冶炼、化工和装配共厂，多台炉可切换矿石与回收料。原图未指定各支路的运行比例。",
+      "label": "巨型统一高炉"
+    },
+    "4874.11": {
+      "human": [
+        234,
+        126
+      ],
+      "note": "炼油、制肥、建材和海水淡化共用回流，含多选配方。需要指定各支路负荷及回用比例。",
+      "label": "统一石油化工"
+    },
+    "4875.0": {
+      "human": [
+        258,
+        120
+      ],
+      "note": "整套系统标注 1,440 MW，可切换至 1,470 MW。当前生成器不支持反应堆与汽轮发电链。",
+      "label": "核电厂 · 满建"
+    },
+    "4875.1": {
+      "human": [
+        258,
+        120
+      ],
+      "note": "分期建设的核电厂，不能套用满建功率。缺少分期负荷和轴功率模型。",
+      "label": "核电厂 · 分期建设"
+    },
+    "4875.2": {
+      "human": [
+        308,
+        120
+      ],
+      "note": "自动平衡版核电厂，缺少反应堆、轴功率与负荷调节模型。",
+      "label": "核电厂 · 自动平衡"
+    },
+    "4875.3": {
+      "human": [
+        65,
+        143
+      ],
+      "note": "码头模块含海岸泵与货运码头，物流取决于船运和岸线，不能还原为独立生产目标。",
+      "label": "核电厂 · 码头模块"
+    },
+    "4875.4": {
+      "human": [
+        7,
+        92
+      ],
+      "note": "车站模块只有站台和装卸设施，没有独立生产配方。需按轨道、站台及列车约束测试。",
+      "label": "核电厂 · 火车站"
+    },
+    "4876.0": {
+      "human": [
+        25,
+        52
+      ],
+      "note": "16 台酸水汽提塔全速运行。作者用管道直供高压蒸汽，另有 4 座仓，原图最高使用三级管。",
+      "scenario": "4876",
+      "label": "酸水汽提 ×16"
+    },
+    "4877.0": {
+      "human": [
+        39,
+        46
+      ],
+      "note": "按原矿路线满载，铁、钢、铜分别为 48、24、39 每分钟。作者还支持废料切换，7 座仓不覆盖所有成品。生成器给所有实物进出厂口加仓。",
+      "scenario": "4877",
+      "label": "初期铸造厂 · 铁钢铜"
+    },
+    "4878.0": {
+      "human": [
+        29,
+        28
+      ],
+      "note": "4 台废气净化器满载。历史修订，5 座仓。原图直连废气和低压蒸汽。",
+      "scenario": "4879",
+      "label": "废气净化 ×4"
+    },
+    "4879.0": {
+      "human": [
+        31,
+        30
+      ],
+      "note": "4 台废气净化器满载。当前修订，5 座仓。原图直连废气和低压蒸汽。",
+      "scenario": "4879",
+      "label": "废气净化 ×4"
+    }
+  },
+  "scenarios": {
+    "4877": {
+      "targets": {
+        "Product_Iron": 48,
+        "Product_Copper": 39,
+        "Product_Steel": 24
+      },
+      "external_supply": {
+        "Product_IronOre": 120,
+        "Product_CopperOre": 60,
+        "Product_Coal": 72,
+        "Product_Water": 24
+      },
+      "locked_recipes": {
+        "Product_MoltenIron": "IronSmeltingT1Coal",
+        "Product_Iron": "IronCasting@Caster",
+        "Product_MoltenSteel": "SteelSmelting",
+        "Product_Steel": "SteelCastingCooled@CasterCooled",
+        "Product_MoltenCopper": "CopperSmeltingT1",
+        "Product_ImpureCopper": "CopperCasting@Caster",
+        "Product_Copper": "CopperElectrolysisWithWater",
+        "Product_Oxygen": "AirSeparation"
+      },
+      "outputs": {
+        "Product_Iron": 48,
+        "Product_Steel": 24,
+        "Product_Copper": 39,
+        "Product_Nitrogen": 36,
+        "Product_Slag": 72,
+        "Product_Virtual_PollutedAir": 96
+      },
+      "tiers": [
+        1,
+        3
+      ],
+      "pipes": []
+    },
+    "4876": {
+      "targets": {
+        "Product_Sulfur": 144
+      },
+      "external_supply": {
+        "Product_SourWater": 576,
+        "Product_SteamHi": 48
+      },
+      "locked_recipes": {
+        "Product_Sulfur": "SourWaterStripping"
+      },
+      "outputs": {
+        "Product_Sulfur": 144,
+        "Product_Ammonia": 144,
+        "Product_Water": 336
+      },
+      "tiers": [
+        3
+      ],
+      "pipes": [
+        "Product_SteamHi"
+      ]
+    },
+    "4879": {
+      "targets": {
+        "Product_Sulfur": 48
+      },
+      "external_supply": {
+        "Product_Exhaust": 1920,
+        "Product_Water": 192,
+        "Product_Limestone": 36
+      },
+      "locked_recipes": {
+        "Product_Sulfur": "ExhaustFilteringLime"
+      },
+      "outputs": {
+        "Product_Sulfur": 48,
+        "Product_CarbonDioxide": 768,
+        "Product_SteamLP": 192,
+        "Product_Slag": 36
+      },
+      "tiers": [
+        3
+      ],
+      "pipes": [
+        "Product_Exhaust",
+        "Product_SteamLP"
+      ]
+    }
+  },
+  "baseline": {
+    "0724816b4a8dbafc": [
+      24,
+      27
+    ],
+    "1c9f77f20a6d8310": [
+      7,
+      20
+    ],
+    "25b150393c4b6666": [
+      5,
+      118
+    ],
+    "38e22613b44ae15d": [
+      13,
+      100
+    ],
+    "40a054597c36ae07": [
+      18,
+      14
+    ],
+    "466334862094951c": [
+      6,
+      123
+    ],
+    "4b6df24aa6a6f710": [
+      13,
+      13
+    ],
+    "4c25766ed5f6edf1": [
+      25,
+      39
+    ],
+    "4c8161cd9fa80291": null,
+    "5266411cbec982e0": [
+      25,
+      30
+    ],
+    "5612f65488fdb37c": [
+      46,
+      47
+    ],
+    "5c32d840ae4a1537": [
+      28,
+      40
+    ],
+    "6311910aaa901f18": [
+      4,
+      463
+    ],
+    "71492e50f965bb76": [
+      7,
+      19
+    ],
+    "7dc1aaf7384a0675": [
+      48,
+      49
+    ],
+    "81e20d30a2042e76": [
+      22,
+      28
+    ],
+    "bc6eb0c992caaf48": [
+      16,
+      30
+    ],
+    "c285368b54def300": [
+      24,
+      32
+    ],
+    "d2c0a2882c3b4bbd": [
+      13,
+      14
+    ],
+    "d8d25ee8aa2c7aeb": [
+      41,
+      55
+    ],
+    "e10ea99a879fb97c": null,
+    "ef76d3d7cb1182e9": [
+      5,
+      118
+    ],
+    "f04c6bc5a7b1110c": [
+      7,
+      31
+    ],
+    "f218752d2df03b7d": [
+      30,
+      10
+    ]
+  }
+}

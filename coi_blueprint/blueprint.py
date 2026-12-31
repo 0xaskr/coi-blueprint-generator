@@ -88,6 +88,9 @@ class Entity:
 
     @property
     def rotated_size(self) -> tuple[int, int]:
+        # 原版快照直接给出每个朝向的边界和端口，不能重复应用旋转。
+        if "native_bounds" in self.metadata:
+            return self.width, self.length
         return (self.length, self.width) if self.rotation % 2 else (self.width, self.length)
 
     def port(self, port_id: str) -> Port | None:

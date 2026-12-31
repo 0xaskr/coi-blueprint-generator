@@ -2,10 +2,12 @@
 import { machineIcon, productIcon } from './model'
 import { useState } from 'react'
 
-export function SextantMark() {
-  return <svg viewBox="0 0 48 48" width="36" height="36" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinejoin="round" aria-hidden="true">
-    <path d="M19 5 4 32Q19 50 44 34L23 6M12 23Q21 33 35 24M14 34 25 8M14 9l21 4m-2-3-1 7M22 27l-1 10"/>
-    <circle cx="21" cy="7" r="4" fill="#29323d"/><path d="m6 36 3-4m3 8 2-4m5 7 1-5m7 5v-5m6 3-2-4m8 1-3-4" strokeWidth="1.6"/>
+export function BlueprintMark() {
+  return <svg viewBox="0 0 36 36" width="32" height="32" fill="none" stroke="#64e4cc" strokeWidth="2" strokeLinejoin="round" aria-hidden="true">
+    <path d="M1 10V2h8m18 0h8v8M1 26v8h8m18 0h8v-8"/>
+    <path d="m18 5 12 7v12l-12 7-12-7V12z" fill="#12453f"/>
+    <path d="m6 12 12 7 12-7-12-7Z" fill="#64e4cc"/>
+    <path d="M18 19v12"/>
   </svg>
 }
 
@@ -20,7 +22,10 @@ function materialHash(id: string) {
   return value % materialPalette.length
 }
 
-export const color = (id: string) => id === 'A' ? '#d58c55' : id === 'B' ? '#62b8df' : materialPalette[materialHash(id)]
+const materialColors: Record<string, string> = {
+  A: '#d58c55', B: '#62b8df', Product_Water: '#66c8fc', Product_Flour: '#f0d9a0', Product_Wheat: '#efc76c',
+}
+export const color = (id: string) => materialColors[id] ?? materialPalette[materialHash(id)]
 export const productBackground = (id: string) => {
   const value = color(id).slice(1)
   const red = Math.round(parseInt(value.slice(0, 2), 16) * .48).toString(16).padStart(2, '0')
@@ -33,7 +38,7 @@ export function ProductIcon({ id, size = 28 }: { id: string; size?: number }) {
   const [assetFailed, setAssetFailed] = useState(false)
   const asset = productIcon(id)
   if (asset && !assetFailed) {
-    return <img className="product-icon shrink-0 drop-shadow-sm object-contain" src={asset}
+    return <img className="product-icon shrink-0 drop-shadow-sm object-contain" src={asset} loading="lazy"
       width={size} height={size} alt="" aria-hidden="true" onError={() => setAssetFailed(true)} />
   }
   return <svg className="shrink-0 drop-shadow-sm" width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">

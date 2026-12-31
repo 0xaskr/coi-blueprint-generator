@@ -71,6 +71,8 @@ def _port_world(entity: Entity, port: Port) -> tuple[Point, int]:
     x, y, z = port.offset
     width, length = entity.width, entity.length
     direction = port.direction
+    if "native_bounds" in entity.metadata:
+        return (entity.x + x, entity.y + y, entity.z + z), direction
     if entity.mirror:
         x = width - x
         direction = (-direction) % 4
@@ -137,8 +139,149 @@ def _material_id(value: object) -> str:
     return "" if value is None else str(value).strip()
 
 
+def _native_issues(blueprint: Blueprint, rects, snapshot):
+    """原版路径逐格提交。外接点允许位于地块外，内部运输必须完全位于地块内。"""
+    from .compact import reachable
+    from .elevation import belt_profile, escape, supports, roof, transport_rule
+    from .native import recessed_cells
+
+    used = set()
+    devices = {e.id: e for e in blueprint.entities}
+    lifts = {e.id for e in blueprint.entities if e.prototype in (snapshot or {}).get("lifts", {})}
+    mini = {p["id"] for p in (snapshot or {}).get("mini_zips", {}).values()}
+    joints = {e.id for e in blueprint.entities if e.prototype in mini}
+    terminals = lifts | joints
+    # 原版路径逐格给出。用二维索引查询实际建筑高度，避免每一格扫描整厂。
+    buildings, forks = {}, {}
+    layered = "trunk_trees" in blueprint.metadata
+    columns = {(x, y) for line in blueprint.connections for x, y, _ in line.path}
+    columns.update((e.x, e.y) for e in blueprint.entities if e.id in joints)
+    for key, (x0, y0, z0, x1, y1, _) in rects.items():
+        if key in joints:
+            forks[x0, y0, z0] = key
+            continue
+        heights = roof(devices[key], snapshot) if layered else None
+        area = (x1-x0)*(y1-y0)
+        if heights and len(heights) != area:
+            yield GeometryIssue("native_bounds", "设备占格与原版高度表尺寸不符", key)
+            heights = None
+        # 导入文件的尺寸未必可信。大矩形只查询实际用到的列。
+        cells = (((x, y) for x in range(x0, x1) for y in range(y0, y1)) if area <= len(columns)
+                 else ((x, y) for x, y in columns if x0 <= x < x1 and y0 <= y < y1))
+        for x, y in cells:
+            top = max(1, heights[(y-y0)*(x1-x0) + x-x0]) if heights else 6
+            buildings[x, y] = key, top
+    for (x, y, z), key in forks.items():
+        if (x, y) in buildings and z < buildings[x, y][1]:
+            yield GeometryIssue("overlap", "分合流器与建筑高度冲突", key, location=(x, y, z))
+    occupied = set()
+    for line in blueprint.connections:
+        for key in ((line.source_entity, line.source_port), (line.target_entity, line.target_port)):
+            if key in used:
+                yield GeometryIssue("port_reused", f"端口 {key[1]} 已被其他线路使用", key[0], line.id)
+            used.add(key)
+        belt = any(p[2] for p in line.path) and not line.transport.startswith("Pipe")
+        deck = (belt and line.source_entity in terminals and line.target_entity in terminals
+                and all(p[2] == line.path[0][2] for p in line.path))
+        if (len(line.path) < 2 or line.path[0][2] != line.path[1][2] or line.path[-1][2] != line.path[-2][2]
+                or (line.path[0][2] and line.source_entity not in terminals)
+                or (line.path[-1][2] and line.target_entity not in terminals)
+                or (belt and not transport_rule(snapshot, line.transport))
+                or any(sum(abs(a[i]-b[i]) for i in range(3)) != 1
+                       for a, b in zip(line.path, line.path[1:]))):
+            yield GeometryIssue("native_route", "线路须逐格连续并从同层水平接入升降机或分合流器", connection_id=line.id)
+            continue
+        tiles = line.path[1:-1]
+        if belt and not deck:
+            try:
+                _, tiles, _ = belt_profile(tiles)
+            except ValueError as exc:
+                yield GeometryIssue("native_route", str(exc), connection_id=line.id)
+                continue
+        # 只允许线路两端沿真实端口的法向经过本机凹口，不开放任意穿越。
+        leads = {}
+        for key, name, segment in ((line.source_entity, line.source_port, line.path[1:]),
+                                   (line.target_entity, line.target_port, line.path[-2::-1])):
+            entity = devices.get(key)
+            if entity and (port := entity.port(name)):
+                lead = recessed_cells(entity, port, snapshot)
+                if lead and segment[:len(lead)] == lead:
+                    leads[key] = lead
+        for x, y, z in tiles:
+            point = x, y, z
+            if not (0 <= x < blueprint.width and 0 <= y < blueprint.length):
+                yield GeometryIssue("path_out_of_bounds", "运输格超出地块", connection_id=line.id, location=point)
+            elif point in occupied:
+                yield GeometryIssue("route_overlap", "运输格重复占用", connection_id=line.id, location=point)
+            key, top = buildings.get((x, y), (None, 0))
+            if point in forks or (key is not None and z < top and point not in leads.get(key, ())):
+                yield GeometryIssue("path_collision", "线路与设备净空冲突", forks.get(point, key), line.id, point)
+            occupied.add(point)
+
+    if not rects:
+        return
+    # 以设备和线路的实际边界检查外接口，地块剩余空白不参与占地。
+    left = min(r[0] for r in rects.values())
+    top = min(r[1] for r in rects.values())
+    right = max(r[3] for r in rects.values())
+    bottom = max(r[4] for r in rects.values())
+    for x, y, _ in occupied:
+        left, top, right, bottom = min(x, left), min(y, top), max(x+1, right), max(y+1, bottom)
+
+    # 支柱是线路的一部分。重新从能力快照推导落点，不能让外接口从柱脚穿过。
+    if snapshot:
+        for line in blueprint.connections:
+            if not any(z for _, _, z in line.path) or len(line.path) == 2:
+                continue
+            rule = transport_rule(snapshot, line.transport)
+            if not rule:
+                yield GeometryIssue("pipe_rule", "缺少已核验的跨层运输规则", connection_id=line.id)
+                continue
+            try:
+                posts = supports(blueprint, line, rule, buildings=buildings)
+            except ValueError as exc:
+                code = "belt_support" if rule["z_step_length"] else "pipe_support"
+                yield GeometryIssue(code, str(exc), connection_id=line.id)
+                continue
+            # 中间柱脚至管底占用整列。升降点自身的运输格已包含在 occupied 内。
+            post_set = set(posts)
+            occupied.update((x, y, level) for x, y, z in line.path[1:-1] if (x, y) in post_set
+                            for level in range(z))
+
+    class Obstacles:
+        def __init__(self, level):
+            self.level = level
+
+        def __contains__(self, cell):
+            return (*cell, self.level) in occupied or any(_point_in_rect((*cell, 0), rect) for rect in rects.values())
+
+    external = []
+    for entity in blueprint.entities:
+        for port in entity.ports:
+            if (entity.id, port.id) in used:
+                continue
+            (x, y, z), direction = _port_world(entity, port)
+            dx, dy, _ = _direction_vector(direction)
+            steps = 1 + len(recessed_cells(entity, port, snapshot))
+            cell = x+dx*steps, y+dy*steps
+            external.append((cell, entity.id, port.id, z))
+    mouths = {entry[0] for entry in external}
+    checked = set()
+    obstacles, high = Obstacles(0), Obstacles(1)
+    access = blueprint.metadata.get("pipe_access", [])
+    spans = {(row[0], row[1]): row[2] for row in access if isinstance(row, list) and len(row) == 3
+             and all(isinstance(k, str) for k in row[:2]) and type(row[2]) is int} if isinstance(access, list) else {}
+    bounds = left, top, right, bottom
+    for cell, key, port_id, z in external:
+        span = spans.get((key, port_id))
+        if cell in checked or cell in obstacles or not (reachable(cell, obstacles, bounds, mouths)
+                or (span and escape(cell, high, bounds, span))):
+            yield GeometryIssue("external_blocked", f"外接端口 {port_id} 无可用通道", key, location=(*cell, z))
+        checked.add(cell)
+
+
 class GeometryValidator:
-    def validate(self, blueprint: Blueprint) -> ValidationReport:
+    def validate(self, blueprint: Blueprint, *, snapshot=None) -> ValidationReport:
         if not isinstance(blueprint, Blueprint):
             blueprint = Blueprint.from_dict(blueprint)
         issues: list[GeometryIssue] = []
@@ -264,7 +407,8 @@ class GeometryValidator:
                     add(GeometryIssue("source_direction", "线路没有沿源端口方向离开", connection_id=connection.id, location=source_location))
                 if last_direction is not None and target_direction != (last_direction + 2) % 4:
                     add(GeometryIssue("target_direction", "线路没有沿目标端口方向进入", connection_id=connection.id, location=target_location))
-            if connection.source_entity not in valid_entities or connection.target_entity not in valid_entities:
+            if (blueprint.metadata.get("layout_mode") == "native_snapshot"
+                    or connection.source_entity not in valid_entities or connection.target_entity not in valid_entities):
                 continue
             for first, second in zip(path, path[1:]):
                 if any(not _path_point_in_bounds(point, blueprint, endpoint=point in {source_location, target_location}) for point in (first, second)):
@@ -311,11 +455,24 @@ class GeometryValidator:
                         location=tuple(location_values),
                     ))
                     break
+        if blueprint.metadata.get("layout_mode") == "native_snapshot":
+            issues.extend(_native_issues(blueprint, rects, snapshot))
+        elif blueprint.metadata.get("layout_mode") == "native_preview":
+            add(GeometryIssue("native_preview", "原版设备或内部物流尚未完成布局"))
         return ValidationReport(not issues, issues, len(blueprint.entities), len(blueprint.connections))
 
 
 def validate_from_dict(value: dict[str, Any]) -> dict[str, Any]:
-    return GeometryValidator().validate(Blueprint.from_dict(value)).to_dict()
+    bp = Blueprint.from_dict(value)
+    snapshot = None
+    if bp.metadata.get("layout_mode") == "native_snapshot" and "trunk_trees" in bp.metadata:
+        # 工作台重新导入内部蓝图时也需要本地设备净高、升降机和连接器原型。
+        from .game_data import load_rule_package
+
+        snapshot = load_rule_package().prototype_snapshot
+        if not snapshot:
+            raise ValueError("重新校验分支布线需要本机原版快照")
+    return GeometryValidator().validate(bp, snapshot=snapshot).to_dict()
 
 
 def validate_blueprint(value: dict[str, Any]) -> dict[str, Any]:

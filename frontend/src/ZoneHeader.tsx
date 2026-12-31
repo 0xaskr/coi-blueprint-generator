@@ -1,39 +1,76 @@
 // Sextant app/routes/zone/ZoneHeader.tsx · adapted 2026-12-27 · GPL-3.0-only
-import { ArrowDownTrayIcon, ArrowUpTrayIcon, Bars3Icon, QuestionMarkCircleIcon } from '@heroicons/react/24/outline'
-import { useState } from 'react'
+import {
+  ArrowDownTrayIcon, ArrowUpTrayIcon, Bars3Icon, CheckIcon, ClipboardDocumentIcon, QuestionMarkCircleIcon,
+} from '@heroicons/react/24/outline'
+import { useEffect, useState } from 'react'
 import { SelectorDialog } from './Dialog'
-import { SextantMark } from './Icons'
+import { BlueprintMark } from './Icons'
 import type { Catalog } from './model'
 
-export function ZoneHeader({ catalog, toggle, disabled, open }: {
+export function ZoneHeader({ catalog, toggle, disabled, code, open }: {
   catalog: Catalog
   toggle: () => void
   disabled: boolean
+  code?: string
   open: (dialog: 'check' | 'export') => void
 }) {
   const [help, setHelp] = useState(false)
+  const [copied, setCopied] = useState<string>()
   const coi = catalog.mode === 'community_export'
-  const source = (coi ? 'COI 社区规则包' : '合成示例') + ' · ' + catalog.rule_package
-  return <header className="texture-panel flex max-sm:flex-wrap gap-3 items-center bg-gray-800 px-4 py-2 border-b border-gray-700">
+  const version = catalog.version
+  const source = version?.steam_build
+    ? `原版 ${version.game_version} · Build ${version.steam_build}`
+    : (coi ? 'COI 社区规则包' : '合成示例') + ' · ' + catalog.rule_package
+
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(undefined), 2300)
+    return () => clearTimeout(timer)
+  }, [copied])
+
+  async function copy() {
+    if (!code) return
+    try {
+      await navigator.clipboard.writeText(code)
+      setCopied(code)
+    } catch {
+      open('export')
+    }
+  }
+
+  return <header className="workspace-head flex items-center gap-3 px-5 border-b border-gray-700">
     <button className="md:hidden" aria-label="设置生产目标" onClick={toggle}><Bars3Icon className="size-6" /></button>
-    <h1 className="flex items-center gap-2 text-lg font-semibold sm:border-r sm:border-gray-600 sm:pr-5">
-      <SextantMark /> COI 蓝图规划器
+    <h1 className="flex items-center gap-2.5 text-lg font-semibold">
+      <BlueprintMark /> COI 蓝图规划器
     </h1>
-    <span className="truncate text-gray-300 text-sm max-sm:text-xs max-sm:order-last max-sm:basis-full" title={source}>{source}</span>
+    <span className="data-source truncate" title={source}>{source}
+      {!!version?.native_recipe_count && <span className="ml-3 max-lg:hidden">已核对 {version.native_recipe_count} 条原版配方</span>}
+    </span>
     <div className="flex-1" />
-    <button title="导入校验" aria-label="导入校验" onClick={() => open('check')} className="head-action">
-      <ArrowUpTrayIcon className="size-5" /><span>导入校验</span>
+    <button title={coi ? '导入游戏蓝图并压缩，或校验内部 JSON' : '导入校验'} aria-label={coi ? '导入压缩' : '导入校验'} onClick={() => open('check')} className="head-action">
+      <ArrowUpTrayIcon className="size-5" /><span>{coi ? '导入压缩' : '导入校验'}</span>
     </button>
     <button title="导出数据" aria-label="导出数据" disabled={disabled} onClick={() => open('export')} className="head-action">
       <ArrowDownTrayIcon className="size-5" /><span>导出</span>
     </button>
     <button className="head-action" title="帮助" aria-label="帮助" onClick={() => setHelp(true)}>
-      <QuestionMarkCircleIcon className="size-5" /><span>帮助</span>
+      <QuestionMarkCircleIcon className="size-5" />
     </button>
+    {coi && <button className="copy-code" disabled={disabled || !code} onClick={copy}
+      title={code ? '复制游戏蓝图码' : '请先生成可导出的游戏蓝图码'} aria-label="复制游戏蓝图码">
+      {copied === code && code && !disabled ? <><CheckIcon/>已复制</> : <><ClipboardDocumentIcon/>复制蓝图码</>}
+    </button>}
     <SelectorDialog isOpen={help} setIsOpen={setHelp} title="蓝图规划器" widthClassName="w-[440px] max-w-[95vw]">
       <div className="grid gap-3 p-3 text-left text-sm text-gray-300 leading-6">
         <p className="break-all">当前使用{source}。</p>
+        {!!version?.native_recipe_count && <p>原版核对配方 {version.native_recipe_count} 条。
+          {version.verified_on && '核验日期 ' + version.verified_on + '。'}</p>}
         <p>目标量按每分钟净输出填写，产线内部的消耗另算。</p>
+        {coi && <>
+          <p>更换目标或外供物品后可直接填写数量。选择配方会锁定该物料的生产方式，点“已锁定”可恢复自动选择。</p>
+          <p>点击“导入压缩”粘贴游戏里的单张 B 码。保留配方、原仓库和端口连接，重新排布并导出。原有外部运输需在游戏内接回。</p>
+          <p>紧凑搜索优先缩小设备与内部线路的 XY 包围盒，外接虚线不计入面积。增加搜索次数可能改善布局，也会增加等待时间。只有经过证明的结果才标注最小面积和适用范围。</p>
+        </>}
         <p>拖动节点整理生产网络，点击物料或连线追踪流向。滚轮缩放，按住 Shift 悬停查看缩小的节点。网络图的位置不会改变地块坐标。</p>
         <p>生成后默认显示蓝图预览，可切到生产网络查看物料流向。内部 JSON 只用于调试和校验。</p>
         <p>{coi

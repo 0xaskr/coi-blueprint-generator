@@ -4,7 +4,7 @@
 边界转换，并保留原始产品 ID、显示名和导出版本。原始文件放在被 git
 忽略的 ``local-data/`` 下，避免把第三方导出或个人游戏文件提交到仓库。
 
-可选原型快照提供独立的版本证据、静态科技和几何数据。
+原型快照可提供独立的版本证据、静态科技、几何数据及机器配方的实际周期和数量。
 """
 
 from __future__ import annotations
@@ -278,110 +278,8 @@ def load_rule_package(path: str | os.PathLike[str] | None = None) -> RulePackage
         "FluidProductProto": "Pipe",
         "MoltenProductProto": "MoltenMetalChannel",
     }
-    product_shapes = {
-        str(product.get("id")): shape_by_type[str(product.get("type"))]
-        for product in products
-        if isinstance(product, Mapping)
-        and str(product.get("id", "")).strip()
-        and str(product.get("type", "")) in shape_by_type
-    }
     missing: set[str] = set()
     diagnostics: list[str] = []
-    machine_tiers = _machine_tiers(machines_raw)
-
-    recipe_counts: dict[str, int] = {}
-    for machine in machines_raw:
-        if not isinstance(machine, Mapping):
-            continue
-        for recipe in machine.get("recipes", []):
-            if isinstance(recipe, Mapping):
-                recipe_id = str(recipe.get("id") or recipe.get("name") or "recipe")
-                recipe_counts[recipe_id] = recipe_counts.get(recipe_id, 0) + 1
-
-    machines: list[dict[str, Any]] = []
-    recipes: list[dict[str, Any]] = []
-    machine_icon_keys: dict[str, str] = {}
-    skipped_no_output = 0
-    missing_footprints = 0
-    for raw_machine in machines_raw:
-        if not isinstance(raw_machine, Mapping):
-            raise GameDataError("machines_and_buildings 的每项必须是对象")
-        machine_id = str(raw_machine.get("id", "")).strip()
-        if not machine_id:
-            raise GameDataError("机器缺少 id")
-        machine_icon_keys[machine_id] = _icon_key(raw_machine.get("icon_path"), machine_id)
-        footprint = raw_machine.get("footprint")
-        if isinstance(footprint, (list, tuple)) and len(footprint) >= 2:
-            width, length = int(footprint[0]), int(footprint[1])
-        else:
-            width, length = 1, 1
-            missing_footprints += 1
-        machines.append({
-            "id": machine_id,
-            "name": raw_machine.get("name") or machine_id,
-            "width": max(1, width),
-            "length": max(1, length),
-            "power": max(0.0, float(raw_machine.get("electricity_consumed", 0) or 0)),
-            "source_category": raw_machine.get("category", ""),
-            "tier": machine_tiers.get(machine_id),
-        })
-        for raw_recipe in raw_machine.get("recipes", []):
-            if not isinstance(raw_recipe, Mapping):
-                raise GameDataError(f"机器 {machine_id} 的配方必须是对象")
-            raw_id = str(raw_recipe.get("id") or raw_recipe.get("name") or "recipe")
-            recipe_id = f"{raw_id}@{machine_id}" if recipe_counts.get(raw_id, 0) > 1 else raw_id
-            duration = float(raw_recipe.get("duration", 0) or 0)
-            if duration < 0:
-                raise GameDataError(f"配方 {raw_id} 的 duration 不能为负数")
-            # duration=0 在导出中表示虚拟/固定速率配方。按每分钟数量
-            # 读取，避免把发电或热储存错误地当成无限快的周期配方。
-            per_minute = duration <= 0
-            cycle_seconds = duration if duration > 0 else 60.0
-            inputs = _rates(raw_recipe.get("inputs", []), by_name, labels, missing)
-            outputs = _rates(raw_recipe.get("outputs", []), by_name, labels, missing)
-            if not outputs:
-                skipped_no_output += 1
-                continue
-            recipes.append({
-                "id": recipe_id,
-                "name": raw_recipe.get("name") or raw_id,
-                "machine": machine_id,
-                "cycle_seconds": cycle_seconds,
-                "per_minute": per_minute,
-                "inputs": inputs,
-                "outputs": outputs,
-                "source_recipe_id": raw_id,
-                "tier": machine_tiers.get(machine_id),
-            })
-
-    if skipped_no_output:
-        diagnostics.append(f"数据提示：{skipped_no_output} 个无产物的导出配方未纳入规划")
-
-    if missing:
-        diagnostics.append(
-            "数据提示：导出引用了未出现在 products.json 的物料，已按稳定生成 ID 保留: "
-            + ", ".join(product_name(_slug_product(name), name) for name in sorted(missing))
-        )
-    if missing_footprints:
-        diagnostics.append(f"数据提示：{missing_footprints} 台机器缺少 footprint，暂使用 1×1")
-    diagnostics.append("机器阶段依据升级链和导出编号，与科技进度独立")
-
-    input_materials = {
-        material for recipe in recipes for material in recipe.get("inputs", {})
-    }
-    positive_outputs = {
-        material for recipe in recipes for material, rate in recipe.get("outputs", {}).items()
-        if float(rate) > 0
-    }
-    recyclable_materials = {
-        str(product.get("id")) for product in products
-        if isinstance(product, Mapping)
-        and str(product.get("id", "")).strip()
-        and bool(product.get("is_recyclable"))
-    }
-    external_materials = tuple(sorted((input_materials - positive_outputs) | recyclable_materials))
-    tier_options = tuple(sorted(set(machine_tiers.values())))
-
     source: dict[str, Any] = {"path": str(data_dir)}
     root = data_dir.parent if data_dir.name == "raw" else data_dir
     manifest = root / "manifest.json"
@@ -403,11 +301,131 @@ def load_rule_package(path: str | os.PathLike[str] | None = None) -> RulePackage
                               machines_file, raw_manifest, source)
         except (ValueError, OSError) as exc:
             raise GameDataError(f"prototypes.json 无效，{exc}") from exc
+
+    native_products = snapshot.get("products", {}) if snapshot else {}
+    product_rules = {
+        str(product["id"]): native_products.get(str(product["id"]), product)
+        for product in products if str(product.get("id", "")).strip()
+    }
+    product_shapes = {
+        key: shape_by_type[product["type"]]
+        for key, product in product_rules.items() if product.get("type") in shape_by_type
+    }
+    machine_tiers = _machine_tiers(machines_raw)
+
+    recipe_counts: dict[str, int] = {}
+    for machine in machines_raw:
+        if not isinstance(machine, Mapping):
+            continue
+        for recipe in machine.get("recipes", []):
+            if isinstance(recipe, Mapping):
+                recipe_id = str(recipe.get("id") or recipe.get("name") or "recipe")
+                recipe_counts[recipe_id] = recipe_counts.get(recipe_id, 0) + 1
+
+    machines: list[dict[str, Any]] = []
+    recipes: list[dict[str, Any]] = []
+    machine_icon_keys: dict[str, str] = {}
+    skipped_no_output = 0
+    missing_footprints = 0
+    native_count = 0
+    dynamic_outputs: set[str] = set()
+    for raw_machine in machines_raw:
+        if not isinstance(raw_machine, Mapping):
+            raise GameDataError("machines_and_buildings 的每项必须是对象")
+        machine_id = str(raw_machine.get("id", "")).strip()
+        if not machine_id:
+            raise GameDataError("机器缺少 id")
+        native = snapshot["machines"].get(machine_id) if snapshot else None
+        machine_icon_keys[machine_id] = _icon_key(raw_machine.get("icon_path"), machine_id)
+        footprint = raw_machine.get("footprint")
+        if isinstance(footprint, (list, tuple)) and len(footprint) >= 2:
+            width, length = int(footprint[0]), int(footprint[1])
+        else:
+            width, length = 1, 1
+            missing_footprints += 1
+        machines.append({
+            "id": machine_id,
+            "name": raw_machine.get("name") or machine_id,
+            "width": max(1, width),
+            "length": max(1, length),
+            "power": max(0.0, float(raw_machine.get("electricity_consumed", 0) or 0)),
+            "source_category": raw_machine.get("category", ""),
+            "tier": machine_tiers.get(machine_id),
+        })
+        for raw_recipe in raw_machine.get("recipes", []):
+            if not isinstance(raw_recipe, Mapping):
+                raise GameDataError(f"机器 {machine_id} 的配方必须是对象")
+            raw_id = str(raw_recipe.get("id") or raw_recipe.get("name") or "recipe")
+            recipe_id = f"{raw_id}@{machine_id}" if recipe_counts.get(raw_id, 0) > 1 else raw_id
+            cycle = native["recipes"].get(raw_id, {}).get("cycle") if native else None
+            if cycle is not None:
+                duration = cycle["seconds"]
+                inputs = dict(cycle["inputs"])
+                outputs = {key: qty for key, qty in cycle["outputs"].items() if qty}
+                dynamic_outputs.update(cycle["outputs"].keys() - outputs.keys())
+                unknown = (inputs.keys() | outputs.keys()) - labels.keys()
+                if unknown:
+                    raise GameDataError(f"原版配方 {recipe_id} 引用了未知物料 {sorted(unknown)}")
+            else:
+                duration = float(raw_recipe.get("duration", 0) or 0)
+                if duration < 0:
+                    raise GameDataError(f"配方 {raw_id} 的 duration 不能为负数")
+                inputs = _rates(raw_recipe.get("inputs", []), by_name, labels, missing)
+                outputs = _rates(raw_recipe.get("outputs", []), by_name, labels, missing)
+            if not outputs:
+                skipped_no_output += 1
+                continue
+            if cycle is not None:
+                native_count += 1
+            recipes.append({
+                "id": recipe_id,
+                "name": raw_recipe.get("name") or raw_id,
+                "machine": machine_id,
+                # 社区包的零时长虚拟配方按每分钟的固定数量读取。
+                "cycle_seconds": duration or 60.0,
+                "per_minute": duration == 0,
+                "rate_source": "prototype_snapshot" if cycle is not None else "community_export",
+                **({"power": cycle["power_kw"]} if cycle is not None else {}),
+                "inputs": inputs,
+                "outputs": outputs,
+                "source_recipe_id": raw_id,
+                "tier": machine_tiers.get(machine_id),
+            })
+
+    if skipped_no_output:
+        diagnostics.append(f"数据提示：{skipped_no_output} 个无固定产物的导出配方未纳入规划")
+    if dynamic_outputs:
+        diagnostics.append("原版中运行时决定的产量未计入固定产出：" + ", ".join(sorted(dynamic_outputs)))
+
+    if missing:
+        diagnostics.append(
+            "数据提示：导出引用了未出现在 products.json 的物料，已按稳定生成 ID 保留: "
+            + ", ".join(product_name(_slug_product(name), name) for name in sorted(missing))
+        )
+    if missing_footprints:
+        diagnostics.append(f"数据提示：{missing_footprints} 台机器缺少 footprint，暂使用 1×1")
+    diagnostics.append("机器阶段依据升级链和导出编号，与科技进度独立")
+
+    input_materials = {
+        material for recipe in recipes for material in recipe.get("inputs", {})
+    }
+    positive_outputs = {
+        material for recipe in recipes for material, rate in recipe.get("outputs", {}).items()
+        if float(rate) > 0
+    }
+    recyclable_materials = {key for key, product in product_rules.items() if product.get("is_recyclable")}
+    external_materials = tuple(sorted((input_materials - positive_outputs) | recyclable_materials))
+    tier_options = tuple(sorted(set(machine_tiers.values())))
+
+    source["native_recipe_count"] = native_count
+    if snapshot:
         covered = sum(m["id"] in snapshot["machines"] for m in machines)
         diagnostics.append(
             f"原型快照 {snapshot['game_version']}，Steam Build {snapshot['steam_build']}，"
             f"匹配 {covered}/{len(machines)} 台机器，{len(snapshot['transports'])} 种运输原型，"
-            f"{len(snapshot['research'])} 个研究节点。社区导出与快照是否同构建未核验"
+            f"{len(snapshot['research'])} 个研究节点。"
+            f"{native_count}/{len(recipes)} 条规划配方使用原版周期、产消量和功率，"
+            "其余使用社区导出，社区包构建未核验"
         )
         if snapshot.get("gaps"):
             diagnostics.append(f"原型快照记录了 {len(snapshot['gaps'])} 项导出缺口")

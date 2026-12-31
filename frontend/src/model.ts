@@ -5,6 +5,8 @@ export type Run = {
   machine_id: string
   machine_count: number
   utilization: number
+  machine_equivalents?: number
+  load_fractions?: number[]
   input_rates: Rates
   output_rates: Rates
 }
@@ -28,6 +30,7 @@ export type Entity = {
   rotation?: number
   mirror?: boolean
   recipe?: string
+  metadata?: { native_bounds?: number[]; external_input?: string; stored_product?: string; buffer_side?: 'inputs' | 'outputs'; buffer_rate?: number; external_ports?: number }
   ports?: { id: string; material?: string; direction?: number; offset?: Point }[]
 }
 export type Line = {
@@ -40,11 +43,39 @@ export type Line = {
   path: Point[]
   flow?: number
 }
+
+export function isMiniZip(entity: Entity) {
+  return entity.prototype.startsWith('MiniZip_IoPortShape_')
+}
+
+export function isDirect(line: Line) {
+  // 旧版路径可能仅含长直线的两个端点。
+  if (line.path.length !== 2) return false
+  const [a, b] = line.path
+  return a[2] === b[2] && Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) === 1
+}
+
 export type Blueprint = {
   width: number
   length: number
+  height?: number | null
   entities: Entity[]
   connections: Line[]
+  metadata?: {
+    layout_mode?: string
+    native_diagnostics?: string[]
+    pipe_access?: [string, string, number][]
+    search?: { dense_workers?: number; dense_joins?: number; dense_moves?: number; dense_diagnostic?: string; iterations: number; total_iterations?: number; feasible: number; total_feasible?: number; method: string; area_proven?: boolean }
+  }
+}
+export type Footprint = {
+  x: number
+  y: number
+  width: number
+  length: number
+  area: number
+  machine_area: number
+  route_length: number
 }
 export type Report = {
   valid: boolean
@@ -54,6 +85,7 @@ export type Result = {
   plan?: Plan
   blueprint?: Blueprint | null
   report?: Report | null
+  footprint?: Footprint | null
   blueprint_code?: string | null
   blueprint_code_diagnostics?: string[]
 }
@@ -79,8 +111,8 @@ export type Settings = {
   targets: RateRow[]
   supply: RateRow[]
   advanced: boolean
-  width: string
-  length: string
+  layoutIterations: number
+  transportTier: number
   power: string
   strict: boolean
   maxTier: string
@@ -96,7 +128,13 @@ export type Catalog = {
   products: { id: string; name: string; icon?: string }[]
   machines: { id: string; name: string; width: number; length: number; power: number; tech?: string; tier?: number; icon?: string }[]
   recipes: CatalogRecipe[]
-  version?: { game_version: string; steam_build: string | null; community_build_verified: boolean }
+  version?: {
+    game_version: string
+    steam_build: string | null
+    community_build_verified: boolean
+    native_recipe_count?: number
+    verified_on?: string
+  }
   technology?: {
     available: boolean
     nodes?: ResearchNode[]
@@ -105,7 +143,11 @@ export type Catalog = {
     description?: string
   }
   defaults: { targets: RateRow[]; supply: RateRow[] }
-  request: { progress?: { rule_package?: string; completed_tech?: string[] }; [key: string]: unknown }
+  request: {
+    progress?: { rule_package?: string; completed_tech?: string[] }
+    preferences?: Record<string, unknown>
+    [key: string]: unknown
+  }
   diagnostics?: string[]
 }
 
@@ -116,7 +158,9 @@ export type CatalogRecipe = {
   inputs: Rates
   outputs: Rates
   tier?: number
+  power?: number | null
   primary_output?: string
+  rate_source?: 'prototype_snapshot' | 'community_export'
 }
 
 let activeCatalog: Catalog | undefined
@@ -136,8 +180,8 @@ export function setCatalog(catalog: Catalog): Settings {
     targets: catalog.defaults.targets.map(row => ({ ...row })),
     supply: catalog.defaults.supply.map(row => ({ ...row })),
     advanced: false,
-    width: '64',
-    length: '16',
+    layoutIterations: 30000,
+    transportTier: 3,
     power: '',
     strict: true,
     maxTier: '',
@@ -163,10 +207,12 @@ export function technologyInfo(): NonNullable<Catalog['technology']> {
 
 export const versionInfo = () => activeCatalog?.version
 
-function rates(rows: RateRow[]) {
+function rates(rows: RateRow[], allowZero = false) {
   const values: Rates = {}
   for (const { id, rate } of rows) {
-    if (!Number.isFinite(+rate) || +rate <= 0) throw Error(materialName(id) + '的数量必须大于 0')
+    if (!rate.trim() || !Number.isFinite(+rate) || +rate < 0 || (!allowZero && +rate === 0)) {
+      throw Error(materialName(id) + (allowZero ? '的外供上限必须大于或等于 0' : '的数量必须大于 0'))
+    }
     if (id in values) throw Error('重复选择了' + materialName(id))
     values[id] = +rate
   }
@@ -176,20 +222,20 @@ function rates(rows: RateRow[]) {
 export function request(settings: Settings) {
   if (!activeCatalog) throw Error('请先加载本地物料目录')
   const { request: activeRequest, mode } = activeCatalog
-  const { targets, supply, width, length, power, advanced, strict, maxTier, lockedRecipes } = settings
+  const { targets, supply, power, advanced, strict, maxTier, lockedRecipes } = settings
   if (!targets.length) throw Error('请至少添加一个生产目标')
-  if (![+width, +length].every(n => Number.isSafeInteger(n) && n > 0)) {
-    throw Error('地块宽度和长度必须是正整数')
-  }
   if (power && (!Number.isFinite(+power) || +power < 0)) {
     throw Error('电力上限不能小于 0，留空表示不限制')
   }
   return {
     ...activeRequest,
     targets: rates(targets),
-    external_supply: rates(supply),
+    external_supply: rates(supply, true),
     locked_recipes: { ...lockedRecipes },
-    rectangle: { width: +width, length: +length, height: 1 },
+    ...(mode === 'community_export' && {
+      layout_iterations: settings.layoutIterations,
+      preferences: { ...activeRequest.preferences, transport_tier: settings.transportTier },
+    }),
     ...(mode === 'synthetic' && advanced && {
       progress: { ...activeRequest.progress, completed_tech: [...(activeRequest.progress?.completed_tech ?? []), 'advanced'] },
     }),
@@ -211,6 +257,17 @@ async function post<T>(path: string, body: unknown, signal: AbortSignal): Promis
   return result
 }
 
+type Extent = { width: number; length: number; area: number; entities: number; connections: number }
+
+export type Repacked = {
+  name: string; source_version: string; game_version: string; blueprint_code: string
+  before: Extent; after: Extent; warehouses: number; routes: number; moved: number
+}
+
+export function repack(code: string, signal: AbortSignal) {
+  return post<Repacked>('/repack', { blueprint_code: code }, signal)
+}
+
 export function check(blueprint: Blueprint, signal: AbortSignal) {
   return post<Report>('/validate', blueprint, signal)
 }
@@ -219,6 +276,11 @@ export function geometryProblem(result: Result) {
   if (!result.blueprint?.entities.length) return '空蓝图'
   if (!result.report) return '未取得几何校验报告'
   if (result.report.valid !== true || result.report.issues?.length !== 0) return '布局冲突'
+  if (result.blueprint.metadata?.layout_mode === 'native_preview') return '仅供预览'
+}
+
+export function exportableCode(result?: Result) {
+  if (usingGameData() && result?.plan?.feasible && !geometryProblem(result)) return result.blueprint_code?.trim()
 }
 
 export async function solve(settings: Settings, mode: 'plan' | 'generate', signal: AbortSignal): Promise<Result> {

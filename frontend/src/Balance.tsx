@@ -18,7 +18,7 @@ export function Balance({ plan }: { plan: Plan }) {
     </table>
     <h2>生产设备</h2>
     {plan.recipe_runs.length ? <table>
-      <thead><tr><th>设备</th><th>数量</th><th>输入 / 分</th><th>产出 / 分</th><th>利用率</th></tr></thead>
+      <thead><tr><th>设备</th><th>数量</th><th>输入 / 分</th><th>产出 / 分</th><th>平均利用率</th></tr></thead>
       <tbody>{plan.recipe_runs.map(run =>
         <tr key={run.recipe_id}><th><span className="flex items-center gap-2">
           <MachineBadge id={run.machine_id} />

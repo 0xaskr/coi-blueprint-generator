@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -97,6 +98,8 @@ def _catalog(use_game_data: bool = False) -> dict[str, Any]:
             "inputs": recipe.get("inputs", {}),
             "outputs": outputs,
             "tier": recipe.get("tier"),
+            "rate_source": recipe.get("rate_source"),
+            "power": recipe.get("power"),
             "primary_output": primary_output,
         })
     target_id = next((key for key in package.product_names if key == "Product_Cement"), products[0]["id"])
@@ -107,6 +110,10 @@ def _catalog(use_game_data: bool = False) -> dict[str, Any]:
         supply.append({"id": limestone, "rate": "9"})
     if coal:
         supply.append({"id": coal, "rate": "1.5"})
+    target_rate = "3"
+    if {"Product_Bread", "Product_Wheat"} <= package.product_names.keys():
+        target_id, target_rate = "Product_Bread", "24"
+        supply = [{"id": "Product_Wheat", "rate": "16"}]
     from .prototypes import research_available
 
     snapshot = package.prototype_snapshot
@@ -114,11 +121,14 @@ def _catalog(use_game_data: bool = False) -> dict[str, Any]:
     return {
         "mode": "community_export",
         "version": {
-            "game_version": package.game_version,
+            "game_version": snapshot["game_version"] if snapshot else package.game_version,
+            "game_display_version": snapshot.get("game_display_version") if snapshot else None,
             "steam_build": snapshot["steam_build"] if snapshot else None,
             "save_version": snapshot["save_version"] if snapshot else None,
             "library_version": snapshot["library_version"] if snapshot else None,
             "community_build_verified": False,
+            "native_recipe_count": package.source.get("native_recipe_count", 0),
+            "verified_on": "2026-12-31" if snapshot and snapshot["steam_build"] == "27648622" else None,
         },
         "rule_package": package.rule_package,
         "products": products,
@@ -135,10 +145,18 @@ def _catalog(use_game_data: bool = False) -> dict[str, Any]:
             "description": "仅核验机器和配方的静态直接解锁，未填进度时开放全目录"
                            if available else "缺少可用科技解锁图，仅可限制机器阶段",
         },
-        "defaults": {"targets": [{"id": target_id, "rate": "3"}], "supply": supply},
+        "defaults": {"targets": [{"id": target_id, "rate": target_rate}], "supply": supply},
         "request": {"game_data": True, "progress": {"rule_package": package.rule_package}},
         "diagnostics": list(package.diagnostics),
     }
+
+
+@lru_cache(maxsize=2)
+def _icon_index(raw_dir: Path, modified: tuple[int, ...]) -> dict[str, frozenset[str]]:
+    """同一版目录共用白名单，避免每张图片反复加载原型和研究树。"""
+    from .game_data import icon_files, load_rule_package
+
+    return {kind: frozenset(files.values()) for kind, files in icon_files(load_rule_package(raw_dir)).items()}
 
 
 def _icon_path(kind: str, filename: str) -> tuple[Path, str] | None:
@@ -146,13 +164,15 @@ def _icon_path(kind: str, filename: str) -> tuple[Path, str] | None:
 
     if kind not in {"products", "machines"} or not filename or Path(filename).name != filename:
         return None
-    from .game_data import icon_files, load_rule_package
+    from .game_data import resolve_data_dir
 
-    package = load_rule_package()
-    allowed = set(icon_files(package).get(kind, {}).values())
-    if filename not in allowed:
+    raw = resolve_data_dir().resolve()
+    icon_root = (raw.parent if raw.name == "raw" else raw) / "icons"
+    files = [raw / "products.json", raw / "machines_and_buildings.json",
+             icon_root / "products", icon_root / "machines", icon_root / "manifest.json"]
+    modified = tuple(path.stat().st_mtime_ns if path.exists() else 0 for path in files)
+    if filename not in _icon_index(raw, modified).get(kind, ()):
         return None
-    icon_root = (package.data_dir.parent if package.data_dir.name == "raw" else package.data_dir) / "icons"
     path = (icon_root / kind / filename).resolve()
     root = (icon_root / kind).resolve()
     if root not in path.parents or not path.is_file():
@@ -172,6 +192,19 @@ def _run_validate(payload: dict[str, Any]) -> Any:
         raise ValueError("蓝图数据格式错误，请检查设备、端口和线路") from exc
 
 
+def _run_repack(payload: dict[str, Any]) -> Any:
+    from .game_data import load_rule_package
+    from .repack import repack
+
+    code = payload.get("blueprint_code")
+    if not isinstance(code, str) or not code.strip():
+        raise ValueError("请提供单张游戏蓝图码")
+    snapshot = load_rule_package().prototype_snapshot
+    if not snapshot:
+        raise ValueError("整图压缩需要本地原版快照")
+    return repack(code, snapshot)
+
+
 def _run_generate(payload: dict[str, Any]) -> Any:
     from .layout import generate_from_dict
 
@@ -180,6 +213,13 @@ def _run_generate(payload: dict[str, Any]) -> Any:
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "coi-blueprint/0.1"
+
+    def handle(self) -> None:
+        try:
+            super().handle()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            # 编辑参数或关闭工作台时浏览器会主动取消仍在等待的请求。
+            return
 
     def _send(self, status: int, value: Any, content_type: str = "application/json") -> None:
         body = value if isinstance(value, bytes) else (
@@ -226,7 +266,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         path = self.path.split("?", 1)[0]
-        if path not in {"/plan", "/generate", "/validate"}:
+        if path not in {"/plan", "/generate", "/validate", "/repack"}:
             self._send(404, {"error": "未找到接口"})
             return
         try:
@@ -242,6 +282,8 @@ class Handler(BaseHTTPRequestHandler):
                 result = _run_plan(payload)
             elif path == "/generate":
                 result = _run_generate(payload)
+            elif path == "/repack":
+                result = _run_repack(payload)
             else:
                 result = _run_validate(payload)
             self._send(200, result)
@@ -257,9 +299,32 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="启动本地离线 COI 规划工作台")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--open", action="store_true", help="启动后在默认浏览器打开 COI 工作台")
     args = parser.parse_args(argv)
-    server = ThreadingHTTPServer((args.host, args.port), Handler)
-    print(f"http://{args.host}:{args.port}")
+    try:
+        server = ThreadingHTTPServer((args.host, args.port), Handler)
+    except OSError:
+        if not args.open or args.host != "127.0.0.1":
+            raise
+        from urllib.request import urlopen
+        import webbrowser
+
+        url = f"http://127.0.0.1:{args.port}"
+        try:
+            with urlopen(url + "/health", timeout=1) as response:
+                if json.load(response).get("service") == "coi-blueprint":
+                    webbrowser.open(url + "/?data=coi")
+                    return 0
+        except (OSError, ValueError, AttributeError):
+            pass
+        server = ThreadingHTTPServer((args.host, 0), Handler)
+    url = f"http://{args.host}:{server.server_port}/"
+    if args.open:
+        import webbrowser
+
+        url += "?data=coi"
+        webbrowser.open(url)
+    print(url, flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

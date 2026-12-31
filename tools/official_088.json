@@ -1,0 +1,1624 @@
+{
+  "game": "0.8.9",
+  "build": "27648622",
+  "series": "0.8.8",
+  "full_iterations": 3000,
+  "source": {
+    "4785": "56603bd907764ec07c50d6aa25d630f8d1746c8a5649c3640596fb2e9fc3fa04",
+    "4797": "3f29dfcdf9a59ae0875fef6564471c9f9863533ded82444a153bf49f2d04ca04",
+    "4802": "1e303e45d336c1b00d566b5b8bcd384aa4712f1c4e21f7006b06252e80911c75",
+    "4809": "6c3e83eff09be871c39f382b6c04171ba657f7348046ce1190224002551b46c7",
+    "4810": "a72635b1e01a169891406492f31bad6e31cdb4c6bd6d676b402da80ae4920143",
+    "4811": "5f2e0c3966452406a537a5b97b770b0615cc1ddeaa3b122384785cf8d42ffea0",
+    "4812": "2b5deb5f41eb9beb1d3e0a9abf13cd69b6d33f2d8c5ccd7b5008e48fe0c6ed38",
+    "4813": "4925da43e9b873fb5e22df813da8cb54c081d92ee00153cd3dffec65e1570386",
+    "4814": "d499d4fb4760e702d28482a3956944067869acb64a003b1a5255bdb4c32c9e5c",
+    "4816": "13e2eb8360e10da67ccb387980a14dd50ef0c3fd8df4e4eafd73449b2e044ac8",
+    "4817": "952339b99717d5d528cbe048fd03e117b4e43030c340893249b265c6050b0739",
+    "4818": "86f08a22c72a1650f3827fd687ab9d438c0ef2e608259a0ddc21147a8278bd69",
+    "4821": "21e384129705295c2067c29cbd74a36c1cb7f3ddd8745674c2b3049b8ae2045c",
+    "4822": "529a3985318238866cf9ddee8e166f7f58bf9388d03280d1ba36dd997fbd624a",
+    "4823": "9b19e6bcc4369a8a38498b71a310058422e76759a55fa816f9d82614de431bab",
+    "4828": "6845215d276e08781aeeda9d3d143dc7f0cb930ee76a9e6c38bbafff7412f819",
+    "4829": "19f7993042d27572c0611ac54fbe01e7db5d2e3ed41777bc97c6ea1089839dd0",
+    "4830": "7e219881d35472aad854f9c5370f2acfb37c44c30d5b6a4310060fa4b4f259ca",
+    "4831": "8c4e63d576ad7d03726b92778e2300658974457b0be8839e9635fe2dd69dadc7",
+    "4832": "f8400c64e9349428d0fa03ed44839277ec824f4204317f2c8b83dead28b48e6d",
+    "4833": "1094869dd03d1bc89505802da6daf3ac12b88a27fab1d95efae5ad95206285cb",
+    "4834": "e1cedbca03d25e75f9ed0b6d437c0b5dd5666e472c19ed9279b6b0729a01abb9",
+    "4835": "1205a2ba39307b3331e249b3fca92c80fdfc7517dfa24b33d63357308bb9abd6",
+    "4836": "421dc5dd52a20b1fb1befeabca926e9100deb208512208e50ccb0afbd4242db1",
+    "4837": "95912f2cc4c1700a653cf39191a97f8fecd078b0068ac82371f06e0b6ba567eb",
+    "4838": "86fbf9f63a06f00087888a2ead41cb8baf9da12a872d2d7222638af3f41bca79",
+    "4839": "264e86a66a8e9d508b907ea873f84af939917093d2307d4be387fb533bd8c961",
+    "4840": "86f0751054f0f8b6c27c7e878c6c11c06f4d00093e18dccb4ecffeff04001efb",
+    "4841": "1214d434f88ad332f16d285b4803c093bae363806626c1782b3f699892a1b892",
+    "4842": "12825a7c45ab1031147dc6f9d3e5fa911b79486402c36190240551620abfb031",
+    "4843": "7cad105d662ee037d3f93fa30f48b921793592f44dce0697df1f968673bd7012",
+    "4844": "767aa80bc196b613523be433e05c2530e54e0ada69c7308491917a998302fb11",
+    "4845": "9a08d792c19e0175d5914794cd3d0757e22f2397d525a1042ffef73bc3997804",
+    "4846": "fe17bd62296a2016ad394edcbcd8ab82ce0c5e8c3912028df5bae17f87048b9f",
+    "4847": "6e7c4d22dd92efd4919bb7f1eef168edbc5be561d123d28083ed462b64f3391e",
+    "4848": "000ebe351234dc5e876126416c229e2319a083cc853cdc45e6afc3023af3a670",
+    "4849": "deb3624e599fe32de831a80bdee54c644f711f917d4d0f0bac18186c3c2c79d4",
+    "4850": "30c21c3e748bb7d191baa9bd6280b6e050e180576c727774298da282160a4d73",
+    "4851": "5e0634569fd1a8ed3fd9339b3cef1a040e2ee1e6107fff36d606dcf05f365e39",
+    "4852": "ea8960615aae872689ee3f5a2b0b47ca4a74a34a1c1a25ceaf47b3c90b42b8ba",
+    "4853": "2b6f31fb8274497e9b59c0ea27837265adda53a298ee25978eb2835c0d920315",
+    "4854": "688061f86a3f61143ec49fbd4088049019e3b3c66dad504fff5f7905e56b74df",
+    "4855": "e0bb5e0795951bb544f9b518104ff3f7ca49361b3fe01cc0cb684021a6cd4e14",
+    "4856": "740a88497e333b64c25367de03edd1e93d772221ebb1b5e0b306f5b7b8cf51a9",
+    "4857": "ae8e87298889a8f49fb5318923dbd40152488493c2a4628f58c3bb3f1d3c5376",
+    "4858": "0f5fb04f547dc5d3cb77d52d65876c51a7c12da59696e80823ee63191b30bf84",
+    "4859": "bdfabd4dda931ed0929c4ef8d56f75094c6be6195ab51dcea48461f5e7ec22ff",
+    "4860": "65c1c6e960db0f9ab0bfc24b3c746f288fb871410b0a7d724f81e78884856692",
+    "4861": "99a5417b2bc8596439f0fd545e186680822c8f0596c71ea991b07a19012bec6d",
+    "4862": "30d4133ebdbf4ec2bfe0942ae83b5e80a90d8ee80016e568b49f14eec1f24fc3",
+    "4863": "1e572ce9922e12183286171316647c96db4737b9c45bca7770a4f4a28b6530ae",
+    "4864": "73f51133a6a6a7b86c5e2d72baf9a75fc705670ea674dff1603467b553fd8e9a",
+    "4865": "03c562839f49fdc7e6134c43868b65e9cf98336a07497409e1c9a4658e010252",
+    "4866": "bd87e016583e9d04157d650983b520b71f7ba1b0de32571efc1bfeeddfc73680",
+    "4867": "f11d9fa166b8e82202e26d390101f95e9c9ca051e55faa39d0e1f5556e6c6081",
+    "4868": "a5fe97fec5aff7aebbab180861797ec8e7c8980ec559cc19b8935c4869db1810",
+    "4869": "b4d463694151515ebc6ad3aefa4f698cc3feac4483a77695f336cab5f79d59ca",
+    "4870": "4f0701dd4741457263cf5fcda915d4d4b1e8f388d637ddc149c6131951547105",
+    "4872": "38ffd43cf2caf795a51ae03c22d47926277e87b20e40250013b35799e7a66b29",
+    "4874": "b66e443e72a125f652aa745a8ac020e743d91dbdf804f82e87dd8d92e8c4f1d1"
+  },
+  "scenarios": {
+    "4835.9": {
+      "members": [
+        "4835.9"
+      ],
+      "note": "按原图生产机的额定负荷，使用当前配方复算净进出量。 原图含四级管，生成统一用三级运输。",
+      "tiers": [
+        3
+      ],
+      "pipes": [],
+      "targets": {
+        "Product_ConcreteSlab": 1536.0
+      },
+      "external_supply": {
+        "Product_Cement": 192.0,
+        "Product_Sand": 384.0,
+        "Product_SlagCrushed": 1152.0,
+        "Product_Water": 768.0
+      },
+      "locked_recipes": {
+        "Product_ConcreteSlab": "ConcreteMixingSlag@ConcreteMixerT3"
+      },
+      "outputs": {
+        "Product_ConcreteSlab": 1536.0
+      }
+    },
+    "4838.0": {
+      "members": [
+        "4837.0",
+        "4838.0"
+      ],
+      "note": "原作的六个升级阶段共用 79×62 的预留范围，计入外围物流节点。按作者标注的产能单独重建本阶段，生成方案未给后续升级预留空间。",
+      "tiers": [
+        1
+      ],
+      "pipes": [],
+      "targets": {
+        "Product_MedicalSupplies": 24.0
+      },
+      "external_supply": {
+        "Product_Steel": 12.0,
+        "Product_Plastic": 15.0,
+        "Product_Ethanol": 4.5
+      },
+      "locked_recipes": {
+        "Product_Disinfectant": "DisinfectantProduction@ChemicalPlant",
+        "Product_MedicalEquipment": "MedicalEquipmentAssembly@AssemblyElectrifiedT2",
+        "Product_MedicalSupplies": "MedicalSuppliesAssembly@AssemblyElectrifiedT2"
+      },
+      "outputs": {
+        "Product_MedicalSupplies": 24.0
+      }
+    },
+    "4838.1": {
+      "members": [
+        "4837.1",
+        "4838.1"
+      ],
+      "note": "原作的六个升级阶段共用 79×62 的预留范围，计入外围物流节点。按作者标注的产能单独重建本阶段，生成方案未给后续升级预留空间。",
+      "tiers": [
+        2
+      ],
+      "pipes": [],
+      "targets": {
+        "Product_MedicalSupplies": 96.0
+      },
+      "external_supply": {
+        "Product_Steel": 48.0,
+        "Product_Plastic": 60.0,
+        "Product_Ethanol": 18.0
+      },
+      "locked_recipes": {
+        "Product_Disinfectant": "DisinfectantProduction@ChemicalPlant",
+        "Product_MedicalEquipment": "MedicalEquipmentAssembly@AssemblyElectrifiedT2",
+        "Product_MedicalSupplies": "MedicalSuppliesAssembly@AssemblyElectrifiedT2"
+      },
+      "outputs": {
+        "Product_MedicalSupplies": 96.0
+      }
+    },
+    "4838.10": {
+      "members": [
+        "4837.10",
+        "4838.10"
+      ],
+      "note": "原图混用两级搅拌机，按 108 酸 / 分复算，允许统一机型。",
+      "tiers": [
+        2
+      ],
+      "pipes": [],
+      "targets": {
+        "Product_Acid": 108.0
+      },
+      "external_supply": {
+        "Product_Sulfur": 18.0,
+        "Product_Water": 90.0
+      },
+      "locked_recipes": {
+        "Product_Acid": "AcidMixMixing@IndustrialMixerT2"
+      },
+      "outputs": {
+        "Product_Acid": 108.0
+      }
+    },
+    "4838.11": {
+      "members": [
+        "4837.11",
+        "4838.11"
+      ],
+      "note": "按作者标注的产能和图中启用配方复算，用仓库缓冲出入厂物料。",
+      "tiers": [
+        2
+      ],
+      "pipes": [],
+      "targets": {
+        "Product_HydrogenFluoride": 96.0
+      },
+      "external_supply": {
+        "Product_Rock": 96.0,
+        "Product_Acid": 48.0
+      },
+      "locked_recipes": {
+        "Product_HydrogenFluoride": "FluorideLeaching"
+      },
+      "outputs": {
+        "Product_HydrogenFluoride": 96.0,
+        "Product_Slag": 24.0
+      }
+    },
+    "4838.2": {
+      "members": [
+        "4837.2",
+        "4838.2"
+      ],
+      "note": "原作的六个升级阶段共用 79×62 的预留范围，计入外围物流节点。按作者标注的产能单独重建本阶段，生成方案未给后续升级预留空间。",
+      "tiers": [
+        2
+      ],
+      "pipes": [],
+      "targets": {
+        "Product_MedicalSupplies2": 96.0
+      },
+      "external_supply": {
+        "Product_Steel": 48.0,
+        "Product_Plastic": 60.0,
+        "Product_Ethanol": 18.0,
+        "Product_Sugar": 24.0,
+        "Product_Ammonia": 6.0,
+        "Product_Oxygen": 48.0
+      },
+      "locked_recipes": {
+        "Product_Antibiotics": "AntibioticsFermentation",
+        "Product_Disinfectant": "DisinfectantProduction@ChemicalPlant",
+        "Product_MedicalEquipment": "MedicalEquipmentAssembly@AssemblyElectrifiedT2",
+        "Product_MedicalSupplies": "MedicalSuppliesAssembly@AssemblyElectrifiedT2",
+        "Product_MedicalSupplies2": "MedicalSupplies2Assembly@AssemblyElectrifiedT2"
+      },
+      "outputs": {
+        "Product_MedicalSupplies2": 96.0,
+        "Product_CarbonDioxide": 24.0
+      }
+    },
+    "4838.3": {
+      "members": [
+        "4837.3",
+        "4838.3"
+      ],
+      "note": "原作的六个升级阶段共用 79×62 的预留范围，计入外围物流节点。按作者标注的产能单独重建本阶段，生成方案未给后续升级预留空间。",
+      "tiers": [
+        3
+      ],
+      "pipes": [],
+      "targets": {
+        "Product_MedicalSupplies2": 192.0
+      },
+      "external_supply": {
+        "Product_Steel": 96.0,
+        "Product_Plastic": 120.0,
+        "Product_Ethanol": 36.0,
+        "Product_Sugar": 48.0,
+        "Product_Ammonia": 12.0,
+        "Product_Oxygen": 96.0
+      },
+      "locked_recipes": {
+        "Product_Antibiotics": "AntibioticsFermentation",
+        "Product_Disinfectant": "DisinfectantProduction@ChemicalPlant",
+        "Product_MedicalEquipment": "MedicalEquipmentAssembly@AssemblyRoboticT1",
+        "Product_MedicalSupplies": "MedicalSuppliesAssembly@AssemblyRoboticT1",
+        "Product_MedicalSupplies2": "MedicalSupplies2Assembly@AssemblyRoboticT1"
+      },
+      "outputs": {
+        "Product_MedicalSupplies2": 192.0,
+        "Product_CarbonDioxide": 48.0
+      }
+    },
+    "4838.4": {
+      "members": [
+        "4837.4",
+        "4838.4"
+      ],
+      "note": "原作的六个升级阶段共用 79×62 的预留范围，计入外围物流节点。按作者标注的产能单独重建本阶段，生成方案未给后续升级预留空间。",
+      "tiers": [
+        3
+      ],
+      "pipes": [],
+      "targets": {
+        "Product_MedicalSupplies3": 192.0
+      },
+      "external_supply": {
+        "Product_Steel": 108.0,
+        "Product_Plastic": 120.0,
+        "Product_Ethanol": 36.0,
+        "Product_Sugar": 48.0,
+        "Product_Ammonia": 36.0,
+        "Product_Oxygen": 96.0,
+        "Product_Poppy": 48.0,
+        "Product_Acid": 24.0,
+        "Product_Glass": 24.0,
+        "Product_HydrogenFluoride": 48.0
+      },
+      "locked_recipes": {
+        "Product_Anesthetics": "AnestheticsProduction",
+        "Product_Antibiotics": "AntibioticsFermentation",
+        "Product_Disinfectant": "DisinfectantProduction@ChemicalPlant",
+        "Product_MedicalEquipment": "MedicalEquipmentAssembly@AssemblyRoboticT1",
+        "Product_MedicalSupplies": "MedicalSuppliesAssembly@AssemblyRoboticT1",
+        "Product_MedicalSupplies2": "MedicalSupplies2Assembly@AssemblyRoboticT1",
+        "Product_MedicalSupplies3": "MedicalSupplies3Assembly@AssemblyRoboticT1",
+        "Product_Morphine": "MorphineProduction"
+      },
+      "outputs": {
+        "Product_MedicalSupplies3": 192.0,
+        "Product_CarbonDioxide": 48.0
+      }
+    },
+    "4838.5": {
+      "members": [
+        "4837.5",
+        "4838.5"
+      ],
+      "note": "原作的六个升级阶段共用 79×62 的预留范围，计入外围物流节点。按作者标注的产能单独重建本阶段，生成方案未给后续升级预留空间。",
+      "tiers": [
+        3
+      ],
+      "pipes": [],
+      "targets": {
+        "Product_MedicalSupplies3": 384.0
+      },
+      "external_supply": {
+        "Product_Steel": 216.0,
+        "Product_Plastic": 240.0,
+        "Product_Ethanol": 72.0,
+        "Product_Sugar": 96.0,
+        "Product_Ammonia": 72.0,
+        "Product_Oxygen": 192.0,
+        "Product_Poppy": 96.0,
+        "Product_Acid": 48.0,
+        "Product_Glass": 48.0,
+        "Product_HydrogenFluoride": 96.0
+      },
+      "locked_recipes": {
+        "Product_Anesthetics": "AnestheticsProduction",
+        "Product_Antibiotics": "AntibioticsFermentation",
+        "Product_Disinfectant": "DisinfectantProduction@ChemicalPlant2",
+        "Product_MedicalEquipment": "MedicalEquipmentAssembly@AssemblyRoboticT2",
+        "Product_MedicalSupplies": "MedicalSuppliesAssembly@AssemblyRoboticT2",
+        "Product_MedicalSupplies2": "MedicalSupplies2Assembly@AssemblyRoboticT2",
+        "Product_MedicalSupplies3": "MedicalSupplies3Assembly@AssemblyRoboticT2",
+        "Product_Morphine": "MorphineProduction"
+      },
+      "outputs": {
+        "Product_MedicalSupplies3": 384.0,
+        "Product_CarbonDioxide": 96.0
+      }
+    },
+    "4838.7": {
+      "members": [
+        "4837.7",
+        "4838.7"
+      ],
+      "note": "按作者标注的产能和图中启用配方复算，用仓库缓冲出入厂物料。",
+      "tiers": [
+        2
+      ],
+      "pipes": [],
+      "targets": {
+        "Product_CornMash": 72.0
+      },
+      "external_supply": {
+        "Product_Corn": 96.0,
+        "Product_Water": 24.0
+      },
+      "locked_recipes": {
+        "Product_CornMash": "CornMilling"
+      },
+      "outputs": {
+        "Product_CornMash": 72.0,
+        "Product_AnimalFeed": 24.0
+      }
+    },
+    "4838.8": {
+      "members": [
+        "4837.8",
+        "4838.8"
+      ],
+      "note": "按氧气 288 / 分重建，副产氮气也进仓，原图设有排放设备。 原图含四级管，生成统一用三级运输。",
+      "tiers": [
+        3
+      ],
+      "pipes": [],
+      "targets": {
+        "Product_Oxygen": 288.0
+      },
+      "external_supply": {},
+      "locked_recipes": {
+        "Product_Oxygen": "AirSeparation"
+      },
+      "outputs": {
+        "Product_Oxygen": 288.0,
+        "Product_Nitrogen": 288.0
+      }
+    },
+    "4838.9": {
+      "members": [
+        "4837.9",
+        "4838.9"
+      ],
+      "note": "按作者标注的产能和图中启用配方复算，用仓库缓冲出入厂物料。",
+      "tiers": [
+        2
+      ],
+      "pipes": [],
+      "targets": {
+        "Product_Sugar": 96.0
+      },
+      "external_supply": {
+        "Product_SugarCane": 120.0,
+        "Product_Water": 24.0
+      },
+      "locked_recipes": {
+        "Product_Sugar": "SugarRefiningCane"
+      },
+      "outputs": {
+        "Product_Sugar": 96.0,
+        "Product_Biomass": 48.0
+      }
+    },
+    "4843.0": {
+      "members": [
+        "4843.0"
+      ],
+      "note": "原图使用测试用供给和接收设备。按四台一级蒸馏塔满载重算，另测直供蒸汽。",
+      "tiers": [
+        2
+      ],
+      "pipes": [
+        "Product_SteamHi"
+      ],
+      "targets": {
+        "Product_MediumOil": 192.0
+      },
+      "external_supply": {
+        "Product_CrudeOil": 240.0,
+        "Product_SteamHi": 24.0
+      },
+      "locked_recipes": {
+        "Product_MediumOil": "CrudeOilRefiningT1"
+      },
+      "outputs": {
+        "Product_MediumOil": 192.0,
+        "Product_HeavyOil": 48.0,
+        "Product_SourWater": 72.0
+      }
+    },
+    "4866.0": {
+      "members": [
+        "4866.0"
+      ],
+      "note": "按作者标注的钢 72 / 分重算。原图带分矿机，算法从分选后的矿石起算，原图面积含分矿机。",
+      "tiers": [
+        2
+      ],
+      "pipes": [],
+      "targets": {
+        "Product_Steel": 72.0
+      },
+      "external_supply": {
+        "Product_IronOre": 180.0,
+        "Product_Coal": 72.0,
+        "Product_Water": 36.0
+      },
+      "locked_recipes": {
+        "Product_Oxygen": "AirSeparation",
+        "Product_MoltenSteel": "SteelSmelting",
+        "Product_Steel": "SteelCastingCooled@CasterCooled",
+        "Product_MoltenIron": "IronSmeltingT1Coal"
+      },
+      "outputs": {
+        "Product_Steel": 72.0,
+        "Product_Slag": 72.0,
+        "Product_Nitrogen": 108.0,
+        "Product_Virtual_PollutedAir": 144.0
+      }
+    },
+    "4874.1": {
+      "members": [
+        "4828.5",
+        "4830.5",
+        "4831.5",
+        "4832.5",
+        "4833.5",
+        "4854.5",
+        "4856.5",
+        "4862.4",
+        "4868.4",
+        "4874.1"
+      ],
+      "note": "按原图生产机的额定负荷，使用当前配方复算净进出量。",
+      "tiers": [
+        3
+      ],
+      "pipes": [],
+      "targets": {
+        "Product_IronOreCrushed": 384.0,
+        "Product_TitaniumOreCrushed": 192.0,
+        "Product_CopperOreCrushed": 384.0,
+        "Product_UraniumOreCrushed": 144.0,
+        "Product_GoldOrePowder": 288.0,
+        "Product_BauxitePowder": 144.0,
+        "Product_Sand": 288.0
+      },
+      "external_supply": {
+        "Product_IronOre": 384.0,
+        "Product_TitaniumOre": 192.0,
+        "Product_CopperOre": 384.0,
+        "Product_Quartz": 288.0,
+        "Product_UraniumOre": 144.0,
+        "Product_GoldOre": 288.0,
+        "Product_Bauxite": 144.0
+      },
+      "locked_recipes": {
+        "Product_BauxitePowder": "BauxiteMilling@CrusherLarge",
+        "Product_CopperOreCrushed": "CopperOreCrushing@CrusherLarge",
+        "Product_GoldOreCrushed": "GoldOreCrushing@CrusherLarge",
+        "Product_GoldOrePowder": "GoldMilling@CrusherLarge",
+        "Product_IronOreCrushed": "IronOreCrushing@CrusherLarge",
+        "Product_QuartzCrushed": "QuartzCrushing@CrusherLarge",
+        "Product_Sand": "QuartzMilling@CrusherLarge",
+        "Product_TitaniumOreCrushed": "IlmeniteMilling@CrusherLarge",
+        "Product_UraniumOreCrushed": "UraniumCrushing@CrusherLarge"
+      },
+      "outputs": {
+        "Product_IronOreCrushed": 384.0,
+        "Product_TitaniumOreCrushed": 192.0,
+        "Product_CopperOreCrushed": 384.0,
+        "Product_UraniumOreCrushed": 144.0,
+        "Product_GoldOrePowder": 288.0,
+        "Product_BauxitePowder": 144.0,
+        "Product_Sand": 288.0
+      }
+    },
+    "4874.18": {
+      "members": [
+        "4828.21",
+        "4830.22",
+        "4831.22",
+        "4832.21",
+        "4833.20",
+        "4854.19",
+        "4856.20",
+        "4862.20",
+        "4868.20",
+        "4874.18"
+      ],
+      "note": "按原图生产机的额定负荷，使用当前配方复算净进出量。",
+      "tiers": [
+        3
+      ],
+      "pipes": [],
+      "targets": {
+        "Product_ManufacturedSand": 576.0
+      },
+      "external_supply": {
+        "Product_Rock": 576.0
+      },
+      "locked_recipes": {
+        "Product_Gravel": "RockCrushing@CrusherLarge",
+        "Product_ManufacturedSand": "GravelCrushing@CrusherLarge"
+      },
+      "outputs": {
+        "Product_ManufacturedSand": 576.0
+      }
+    },
+    "4874.19": {
+      "members": [
+        "4828.24",
+        "4830.25",
+        "4831.25",
+        "4832.24",
+        "4833.23",
+        "4854.21",
+        "4856.22",
+        "4862.21",
+        "4868.21",
+        "4874.19"
+      ],
+      "note": "按原图生产机的额定负荷，使用当前配方复算净进出量。",
+      "tiers": [
+        3
+      ],
+      "pipes": [],
+      "targets": {
+        "Product_Dirt": 288.0,
+        "Product_WastePressed": 192.0
+      },
+      "external_supply": {
+        "Product_Rock": 144.0,
+        "Product_Compost": 144.0,
+        "Product_Waste": 576.0
+      },
+      "locked_recipes": {
+        "Product_Dirt": "DirtMixing@IndustrialMixerT2",
+        "Product_Gravel": "RockCrushing@CrusherLarge",
+        "Product_WastePressed": "PressingOfWaste"
+      },
+      "outputs": {
+        "Product_Dirt": 288.0,
+        "Product_WastePressed": 192.0
+      }
+    },
+    "4874.28": {
+      "members": [
+        "4868.30",
+        "4874.28"
+      ],
+      "note": "按原图生产机的额定负荷，使用当前配方复算净进出量。 原图含四级管，生成统一用三级运输。",
+      "tiers": [
+        3
+      ],
+      "pipes": [],
+      "targets": {
+        "Product_Fertilizer2": 216.0
+      },
+      "external_supply": {
+        "Product_Hydrogen": 72.0,
+        "Product_Limestone": 36.0,
+        "Product_Sulfur": 36.0
+      },
+      "locked_recipes": {
+        "Product_Ammonia": "AmmoniaSynthesis@ChemicalPlant2",
+        "Product_Fertilizer": "FertilizerProduction@ChemicalPlant2",
+        "Product_Fertilizer2": "Fertilizer2Production@IndustrialMixerT2",
+        "Product_Nitrogen": "AirSeparation",
+        "Product_Oxygen": "AirSeparation"
+      },
+      "outputs": {
+        "Product_Oxygen": 36.0,
+        "Product_Fertilizer2": 216.0
+      }
+    },
+    "4874.30": {
+      "members": [
+        "4828.27",
+        "4830.28",
+        "4831.28",
+        "4832.27",
+        "4833.27",
+        "4854.29",
+        "4856.30",
+        "4862.31",
+        "4868.32",
+        "4874.30"
+      ],
+      "note": "按原图生产机的额定负荷，使用当前配方复算净进出量。 无可用蒸汽仓，另列直管实验。",
+      "tiers": [
+        2
+      ],
+      "pipes": [
+        "Product_SteamDepleted"
+      ],
+      "targets": {
+        "Product_Slag": 72.0,
+        "Product_Aluminum": 72.0
+      },
+      "external_supply": {
+        "Product_Bauxite": 216.0,
+        "Product_Seawater": 48.0,
+        "Product_Limestone": 12.0,
+        "Product_Hydrogen": 18.0,
+        "Product_Brine": 72.0,
+        "Product_Graphite": 18.0
+      },
+      "locked_recipes": {
+        "Product_Alumina": "AluminaCalcificationHydrogen",
+        "Product_Aluminum": "AluminumCasting@CasterT2",
+        "Product_BauxitePowder": "BauxiteMilling@CrusherLarge",
+        "Product_HydratedAlumina": "BauxiteDigestion",
+        "Product_MoltenAluminum": "AluminumElectrolysis",
+        "Product_RedMud": "BauxiteDigestion",
+        "Product_Slag": "RedMudSettling"
+      },
+      "outputs": {
+        "Product_Slag": 72.0,
+        "Product_SteamDepleted": 36.0,
+        "Product_CarbonDioxide": 54.0,
+        "Product_Aluminum": 72.0
+      }
+    },
+    "4874.31": {
+      "members": [
+        "4828.28",
+        "4830.29",
+        "4831.29",
+        "4832.28",
+        "4833.28",
+        "4854.30",
+        "4856.31",
+        "4862.32",
+        "4868.33",
+        "4874.31"
+      ],
+      "note": "按原料冶炼路线和末级额定产能复算，不开废料支路。过量的破碎、制酸产能可降负荷，允许统一机型。",
+      "tiers": [
+        3
+      ],
+      "pipes": [],
+      "targets": {
+        "Product_Steel": 144.0
+      },
+      "external_supply": {
+        "Product_IronOre": 288.0,
+        "Product_Limestone": 36.0,
+        "Product_Coal": 90.0,
+        "Product_Water": 72.0
+      },
+      "locked_recipes": {
+        "Product_IronOreCrushed": "IronOreCrushing@CrusherLarge",
+        "Product_MoltenIron": "IronSmeltingT2",
+        "Product_MoltenSteel": "SteelSmeltingT2",
+        "Product_Oxygen": "AirSeparation",
+        "Product_Steel": "SteelCastingCooled@CasterCooledT2"
+      },
+      "outputs": {
+        "Product_Slag": 108.0,
+        "Product_Steel": 144.0,
+        "Product_Nitrogen": 108.0,
+        "Product_Virtual_PollutedAir": 216.0
+      }
+    },
+    "4874.32": {
+      "members": [
+        "4828.29",
+        "4830.30",
+        "4831.30",
+        "4832.29",
+        "4833.29",
+        "4854.31",
+        "4856.32",
+        "4862.33",
+        "4868.34",
+        "4874.32"
+      ],
+      "note": "按原料冶炼路线和末级额定产能复算，不开废料支路。过量的破碎、制酸产能可降负荷，允许统一机型。 无可用蒸汽仓，另列直管实验。",
+      "tiers": [
+        3
+      ],
+      "pipes": [
+        "Product_SteamLP"
+      ],
+      "targets": {
+        "Product_Steel": 144.0
+      },
+      "external_supply": {
+        "Product_IronOre": 288.0,
+        "Product_Limestone": 36.0,
+        "Product_Graphite": 18.0,
+        "Product_Water": 108.0
+      },
+      "locked_recipes": {
+        "Product_IronOreCrushed": "IronOreCrushing@CrusherLarge",
+        "Product_MoltenIron": "IronSmeltingArc",
+        "Product_MoltenSteel": "SteelSmeltingT2",
+        "Product_Oxygen": "AirSeparation",
+        "Product_Steel": "SteelCastingCooled@CasterCooledT2"
+      },
+      "outputs": {
+        "Product_Slag": 108.0,
+        "Product_SteamLP": 36.0,
+        "Product_Steel": 144.0,
+        "Product_Nitrogen": 108.0,
+        "Product_Virtual_PollutedAir": 144.0
+      }
+    },
+    "4874.33": {
+      "members": [
+        "4828.30",
+        "4830.31",
+        "4831.31",
+        "4832.30",
+        "4833.30",
+        "4854.32",
+        "4856.33",
+        "4862.34",
+        "4868.35",
+        "4874.33"
+      ],
+      "note": "按原料冶炼路线和末级额定产能复算，不开废料支路。过量的破碎、制酸产能可降负荷，允许统一机型。",
+      "tiers": [
+        3
+      ],
+      "pipes": [],
+      "targets": {
+        "Product_Iron": 384.0
+      },
+      "external_supply": {
+        "Product_Limestone": 48.0,
+        "Product_Coal": 120.0,
+        "Product_IronOre": 384.0
+      },
+      "locked_recipes": {
+        "Product_Iron": "IronCasting@CasterT2",
+        "Product_IronOreCrushed": "IronOreCrushing@CrusherLarge",
+        "Product_MoltenIron": "IronSmeltingT2"
+      },
+      "outputs": {
+        "Product_Slag": 144.0,
+        "Product_Iron": 384.0,
+        "Product_Virtual_PollutedAir": 144.0
+      }
+    },
+    "4874.34": {
+      "members": [
+        "4828.31",
+        "4830.32",
+        "4831.32",
+        "4832.31",
+        "4833.31",
+        "4854.33",
+        "4856.34",
+        "4862.35",
+        "4868.36",
+        "4874.34"
+      ],
+      "note": "按原料冶炼路线和末级额定产能复算，不开废料支路。过量的破碎、制酸产能可降负荷，允许统一机型。 无可用蒸汽仓，另列直管实验。",
+      "tiers": [
+        3
+      ],
+      "pipes": [
+        "Product_SteamLP"
+      ],
+      "targets": {
+        "Product_Iron": 384.0
+      },
+      "external_supply": {
+        "Product_Limestone": 48.0,
+        "Product_Graphite": 24.0,
+        "Product_Water": 48.0,
+        "Product_IronOre": 384.0
+      },
+      "locked_recipes": {
+        "Product_Iron": "IronCasting@CasterT2",
+        "Product_IronOreCrushed": "IronOreCrushing@CrusherLarge",
+        "Product_MoltenIron": "IronSmeltingArc"
+      },
+      "outputs": {
+        "Product_Slag": 144.0,
+        "Product_SteamLP": 48.0,
+        "Product_Iron": 384.0,
+        "Product_Virtual_PollutedAir": 48.0
+      }
+    },
+    "4874.35": {
+      "members": [
+        "4828.32",
+        "4830.33",
+        "4831.33",
+        "4832.32",
+        "4833.32",
+        "4854.34",
+        "4856.35",
+        "4862.36",
+        "4868.37",
+        "4874.35"
+      ],
+      "note": "按原料冶炼路线和末级额定产能复算，不开废料支路。过量的破碎、制酸产能可降负荷，允许统一机型。",
+      "tiers": [
+        2
+      ],
+      "pipes": [],
+      "targets": {
+        "Product_Copper": 240.0
+      },
+      "external_supply": {
+        "Product_CopperOre": 240.0,
+        "Product_Sand": 30.0,
+        "Product_Coal": 75.0,
+        "Product_Sulfur": 10.0,
+        "Product_Water": 50.0
+      },
+      "locked_recipes": {
+        "Product_Acid": "AcidMixMixing@IndustrialMixerT2",
+        "Product_Copper": "CopperElectrolysisProcess",
+        "Product_CopperOreCrushed": "CopperOreCrushing@CrusherLarge",
+        "Product_ImpureCopper": "CopperCasting@CasterT2",
+        "Product_MoltenCopper": "CopperSmeltingT2"
+      },
+      "outputs": {
+        "Product_Slag": 90.0,
+        "Product_Copper": 240.0,
+        "Product_Virtual_PollutedAir": 90.0
+      }
+    },
+    "4874.36": {
+      "members": [
+        "4828.33",
+        "4830.34",
+        "4831.34",
+        "4832.33",
+        "4833.33",
+        "4854.35",
+        "4856.36",
+        "4862.37",
+        "4868.38",
+        "4874.36"
+      ],
+      "note": "按原料冶炼路线和末级额定产能复算，不开废料支路。过量的破碎、制酸产能可降负荷，允许统一机型。 无可用蒸汽仓，另列直管实验。",
+      "tiers": [
+        3
+      ],
+      "pipes": [
+        "Product_SteamLP"
+      ],
+      "targets": {
+        "Product_Copper": 240.0
+      },
+      "external_supply": {
+        "Product_CopperOre": 240.0,
+        "Product_Sand": 30.0,
+        "Product_Graphite": 15.0,
+        "Product_Water": 80.0,
+        "Product_Sulfur": 10.0
+      },
+      "locked_recipes": {
+        "Product_Acid": "AcidMixMixing@IndustrialMixerT2",
+        "Product_Copper": "CopperElectrolysisProcess",
+        "Product_CopperOreCrushed": "CopperOreCrushing@CrusherLarge",
+        "Product_ImpureCopper": "CopperCasting@CasterT2",
+        "Product_MoltenCopper": "CopperSmeltingArc"
+      },
+      "outputs": {
+        "Product_Slag": 90.0,
+        "Product_SteamLP": 30.0,
+        "Product_Copper": 240.0,
+        "Product_Virtual_PollutedAir": 30.0
+      }
+    },
+    "4874.37": {
+      "members": [
+        "4828.34",
+        "4830.35",
+        "4831.35",
+        "4832.34",
+        "4833.34",
+        "4854.36",
+        "4856.37",
+        "4862.38",
+        "4868.39",
+        "4874.37"
+      ],
+      "note": "按原料冶炼路线和末级额定产能复算，不开废料支路。过量的破碎、制酸产能可降负荷，允许统一机型。 无可用蒸汽仓，另列直管实验。",
+      "tiers": [
+        2
+      ],
+      "pipes": [
+        "Product_SteamLP"
+      ],
+      "targets": {
+        "Product_Glass": 192.0
+      },
+      "external_supply": {
+        "Product_Sulfur": 8.0,
+        "Product_Water": 64.0,
+        "Product_Graphite": 12.0,
+        "Product_Sand": 192.0,
+        "Product_Limestone": 48.0,
+        "Product_Salt": 24.0
+      },
+      "locked_recipes": {
+        "Product_Acid": "AcidMixMixing@IndustrialMixerT2",
+        "Product_Glass": "GlassCastingT2",
+        "Product_GlassMix": "GlassMixMixingWithAcid@IndustrialMixerT2",
+        "Product_MoltenGlass": "GlassSmeltingArc"
+      },
+      "outputs": {
+        "Product_Glass": 192.0,
+        "Product_Slag": 96.0,
+        "Product_SteamLP": 24.0,
+        "Product_Virtual_PollutedAir": 24.0
+      }
+    },
+    "4874.39": {
+      "members": [
+        "4828.37",
+        "4830.38",
+        "4831.38",
+        "4832.37",
+        "4833.37",
+        "4854.39",
+        "4856.40",
+        "4862.40",
+        "4868.41",
+        "4874.39"
+      ],
+      "note": "采用矿石路线，原图使用测试用接收设备，生成方案所有实物出入厂均进仓。",
+      "tiers": [
+        1
+      ],
+      "pipes": [],
+      "targets": {
+        "Product_Steel": 24.0
+      },
+      "external_supply": {
+        "Product_IronOre": 60.0,
+        "Product_Coal": 24.0,
+        "Product_Water": 12.0
+      },
+      "locked_recipes": {
+        "Product_MoltenIron": "IronSmeltingT1Coal",
+        "Product_MoltenSteel": "SteelSmelting",
+        "Product_Oxygen": "AirSeparation",
+        "Product_Steel": "SteelCastingCooled@CasterCooled"
+      },
+      "outputs": {
+        "Product_Slag": 24.0,
+        "Product_Steel": 24.0,
+        "Product_Nitrogen": 36.0,
+        "Product_Virtual_PollutedAir": 48.0
+      }
+    },
+    "4874.40": {
+      "members": [
+        "4828.38",
+        "4830.39",
+        "4831.39",
+        "4832.38",
+        "4833.38",
+        "4854.40",
+        "4856.41",
+        "4862.41",
+        "4868.42",
+        "4874.40"
+      ],
+      "note": "采用矿石路线，原图使用测试用接收设备，生成方案所有实物出入厂均进仓。",
+      "tiers": [
+        1
+      ],
+      "pipes": [],
+      "targets": {
+        "Product_Iron": 48.0
+      },
+      "external_supply": {
+        "Product_IronOre": 60.0,
+        "Product_Coal": 24.0
+      },
+      "locked_recipes": {
+        "Product_Iron": "IronCasting@Caster",
+        "Product_MoltenIron": "IronSmeltingT1Coal"
+      },
+      "outputs": {
+        "Product_Slag": 24.0,
+        "Product_Iron": 48.0,
+        "Product_Virtual_PollutedAir": 24.0
+      }
+    },
+    "4874.41": {
+      "members": [
+        "4828.39",
+        "4830.40",
+        "4831.40",
+        "4832.39",
+        "4833.39",
+        "4854.41",
+        "4856.42",
+        "4862.42",
+        "4868.43",
+        "4874.41"
+      ],
+      "note": "采用矿石路线，原图使用测试用接收设备，生成方案所有实物出入厂均进仓。",
+      "tiers": [
+        1
+      ],
+      "pipes": [],
+      "targets": {
+        "Product_Copper": 39.0
+      },
+      "external_supply": {
+        "Product_CopperOre": 60.0,
+        "Product_Coal": 24.0,
+        "Product_Water": 12.0
+      },
+      "locked_recipes": {
+        "Product_Copper": "CopperElectrolysisWithWater",
+        "Product_ImpureCopper": "CopperCasting@Caster",
+        "Product_MoltenCopper": "CopperSmeltingT1"
+      },
+      "outputs": {
+        "Product_Slag": 24.0,
+        "Product_Copper": 39.0,
+        "Product_Virtual_PollutedAir": 24.0
+      }
+    },
+    "4874.42": {
+      "members": [
+        "4828.40",
+        "4830.41",
+        "4831.41",
+        "4832.40",
+        "4833.40",
+        "4854.42",
+        "4856.43",
+        "4862.43",
+        "4868.44",
+        "4874.42"
+      ],
+      "note": "采用普通玻璃配料路线，按熔炉产能限制下游负荷。",
+      "tiers": [
+        1
+      ],
+      "pipes": [],
+      "targets": {
+        "Product_Glass": 24
+      },
+      "external_supply": {
+        "Product_GlassMix": 60.0,
+        "Product_Coal": 24.0
+      },
+      "locked_recipes": {
+        "Product_Glass": "GlassCastingT1",
+        "Product_MoltenGlass": "GlassSmelting"
+      },
+      "outputs": {
+        "Product_Slag": 24.0,
+        "Product_Glass": 24.0,
+        "Product_BrokenGlass": 24.0,
+        "Product_Virtual_PollutedAir": 24.0
+      }
+    },
+    "4874.43": {
+      "members": [
+        "4828.41",
+        "4830.42",
+        "4831.42",
+        "4832.41",
+        "4833.41",
+        "4854.43",
+        "4856.44",
+        "4862.44",
+        "4868.45",
+        "4874.43"
+      ],
+      "note": "采用普通玻璃配料路线，按熔炉产能限制下游负荷。",
+      "tiers": [
+        3
+      ],
+      "pipes": [],
+      "targets": {
+        "Product_Glass": 96.0
+      },
+      "external_supply": {
+        "Product_GlassMix": 120.0,
+        "Product_Coal": 30.0
+      },
+      "locked_recipes": {
+        "Product_Glass": "GlassCastingT2",
+        "Product_MoltenGlass": "GlassSmeltingT2"
+      },
+      "outputs": {
+        "Product_Glass": 96.0,
+        "Product_Slag": 48.0,
+        "Product_Virtual_PollutedAir": 36.0
+      }
+    },
+    "4874.50": {
+      "members": [
+        "4828.48",
+        "4830.49",
+        "4831.49",
+        "4832.48",
+        "4833.48",
+        "4854.50",
+        "4856.51",
+        "4862.51",
+        "4868.52",
+        "4874.50"
+      ],
+      "note": "氧化铝每分钟产出 24，分配 16 给蓝宝石、8 给铝生产。 无可用蒸汽仓，另列直管实验。 原图含四级管，生成统一用三级运输。",
+      "tiers": [
+        3
+      ],
+      "pipes": [
+        "Product_SteamDepleted"
+      ],
+      "targets": {
+        "Product_Slag": 16.0,
+        "Product_Aluminum": 8.0,
+        "Product_SapphireWafer": 16.0
+      },
+      "external_supply": {
+        "Product_BauxitePowder": 72.0,
+        "Product_Brine": 24.0,
+        "Product_Acid": 24.0,
+        "Product_Limestone": 4.0,
+        "Product_Hydrogen": 6.0,
+        "Product_Graphite": 2.0
+      },
+      "locked_recipes": {
+        "Product_Alumina": "AluminaCalcificationHydrogen",
+        "Product_Aluminum": "AluminumCasting@CasterT2",
+        "Product_HydratedAlumina": "BauxiteDigestion",
+        "Product_MoltenAluminum": "AluminumElectrolysis",
+        "Product_RedMud": "BauxiteDigestion",
+        "Product_Slag": "RedMudSettlingAcid"
+      },
+      "outputs": {
+        "Product_Slag": 16.0,
+        "Product_IronOreCrushed": 8.0,
+        "Product_SteamDepleted": 12.0,
+        "Product_CarbonDioxide": 6.0,
+        "Product_Aluminum": 8.0,
+        "Product_SapphireWafer": 16.0
+      }
+    },
+    "4874.51": {
+      "members": [
+        "4828.49",
+        "4830.50",
+        "4831.50",
+        "4832.49",
+        "4833.49",
+        "4854.51",
+        "4856.52",
+        "4862.52",
+        "4868.53",
+        "4874.51"
+      ],
+      "note": "选择硅冶炼路线，按原图晶圆产能复算。 原图含四级管，生成统一用三级运输。",
+      "tiers": [
+        3
+      ],
+      "pipes": [],
+      "targets": {
+        "Product_SiliconWafer": 12.0
+      },
+      "external_supply": {
+        "Product_Sand": 30.0,
+        "Product_Coal": 6.0,
+        "Product_Graphite": 3.0,
+        "Product_Hydrogen": 8.0,
+        "Product_Water": 4.0
+      },
+      "locked_recipes": {
+        "Product_MoltenSilicon": "SiliconSmeltingArc",
+        "Product_PolySilicon": "SiliconTreatment",
+        "Product_SiliconWafer": "SiliconCrystallization"
+      },
+      "outputs": {
+        "Product_Slag": 12.0,
+        "Product_SiliconWafer": 12.0,
+        "Product_Virtual_PollutedAir": 9.0
+      }
+    },
+    "4874.53": {
+      "members": [
+        "4828.51",
+        "4830.52",
+        "4831.52",
+        "4832.51",
+        "4833.51",
+        "4854.53",
+        "4856.54",
+        "4862.54",
+        "4868.55",
+        "4874.53"
+      ],
+      "note": "按淘金工序的额定产能，黄金每分钟 9。上游破碎和下游金炉按需运行。",
+      "tiers": [
+        3
+      ],
+      "pipes": [],
+      "targets": {
+        "Product_Gold": 9.0
+      },
+      "external_supply": {
+        "Product_GoldOre": 72.0,
+        "Product_Acid": 24.0,
+        "Product_Sand": 3.0
+      },
+      "locked_recipes": {
+        "Product_Gold": "GoldSmelting",
+        "Product_GoldOreConcentrate": "GoldSettling",
+        "Product_GoldOreCrushed": "GoldOreCrushing@CrusherLarge",
+        "Product_GoldOrePowder": "GoldMilling@CrusherLarge"
+      },
+      "outputs": {
+        "Product_ToxicSlurry": 54.0,
+        "Product_Gold": 9.0,
+        "Product_Virtual_PollutedAir": 6.0
+      }
+    }
+  },
+  "geometry_sha256": "b30f9914a29f3b76e8e326277b4a55ad807e8ebf329558337e2c2991defaa7ee",
+  "unscored": {
+    "2a41940357112007": "配方台数不一致",
+    "45fbc77a80958665": "配方台数不一致",
+    "81b424d0e41cba7a": "配方台数不一致",
+    "fb0831c1b4cab0d5": "配方台数不一致"
+  },
+  "baseline": {
+    "023c5051ba53e083": [24, 16],
+    "024aced0f66c09f2": [28, 30],
+    "0355e299b642dbe2": [12, 21],
+    "05047b336bba1cd3": [8, 31],
+    "0620d74cdb61da40": [5, 34],
+    "064d9367713ea845": [56, 12],
+    "0758bdeb55a54f2b": [27, 26],
+    "0767dad8716b540b": [14, 4],
+    "07bb998c9a928fa2": [30, 30],
+    "0910044503858c33": [5, 22],
+    "0a15056ee99b6dab": [4, 59],
+    "0a80bd7386b02f9b": [17, 6],
+    "0b1c9623a573ba11": [31, 192],
+    "0b680b0580c50472": [13, 21],
+    "0b70bfce15ca37e3": null,
+    "0b70e8085a1b3bce": [131, 15],
+    "0b846fa6949dab85": null,
+    "0b87a19e8b2243a3": [11, 24],
+    "0b9d920a78b40b78": null,
+    "0cc1ee5e033422d4": [13, 21],
+    "0d3a3531430608f6": [4, 119],
+    "0dddf5af9bfd57af": [14, 8],
+    "0e0c7e2150dd2721": [12, 72],
+    "0e261b88b88f352d": [14, 8],
+    "0f64342016edaab7": [10, 17],
+    "0fc326b470725783": [13, 28],
+    "105008ae4863c083": [11, 11],
+    "124b90b7f7a87913": [7, 60],
+    "125129fc8153b301": [14, 8],
+    "13d922117bb8e98e": [13, 5],
+    "14173279b5ce81ae": [14, 4],
+    "1500cda4bf954a0f": [6, 206],
+    "155cdad76a4fae88": [6, 77],
+    "186d4b20f84c116b": [13, 62],
+    "18d6fec7ac36a28e": [46, 26],
+    "1a47d145490a5f4d": [39, 10],
+    "1a76b7be6525eea2": [23, 24],
+    "1a77bae658d49747": [6, 29],
+    "1bc0106f8319dbc6": [14, 4],
+    "1c9dc215629f35a8": [26, 17],
+    "1c9f77f20a6d8310": [7, 20],
+    "1cfbb0489f66da2b": [11, 83],
+    "1d7688d3333753e7": [6, 15],
+    "1d9b1a70bb935f97": [14, 8],
+    "1fcf555e44cbc105": [44, 18],
+    "20229cabbe7a4530": [14, 4],
+    "20500ace98ffec77": [6, 92],
+    "2115f6220226e4e4": [170, 28],
+    "23c0fe942473ff06": [7, 62],
+    "248a26f6cc46a84a": [5, 166],
+    "24d8cfbf5bb58314": null,
+    "24e4cc9fd179ecda": [29, 30],
+    "24f18f8ebdf6d82d": null,
+    "258db6e410958002": [22, 168],
+    "2599810c191e82f4": [13, 5],
+    "25b150393c4b6666": [5, 118],
+    "26246fe38e5fe10b": [10, 19],
+    "26cc7f4c45f1e4a3": [15, 7],
+    "27a64da2e86f3718": [16, 157],
+    "282512d16ade0efd": [11, 24],
+    "284c092f9e674fd8": [31, 48],
+    "28946f19ba0a367c": null,
+    "28bdb803c78cf770": [14, 8],
+    "2a41940357112007": [160, 7],
+    "2d49dfdfc9364827": [4, 59],
+    "2df7f8cb24953c41": [6, 619],
+    "2dff6cb4f43003b9": [14, 4],
+    "2ec1751b2daf1467": [8, 114],
+    "2f2f163ee780e127": [14, 26],
+    "2fbba05ebeaf21f3": [7, 86],
+    "31aa8ec7b17df361": [17, 6],
+    "3413cb9b31c2df23": [23, 7],
+    "34a51afaf5a94dee": [13, 13],
+    "34ad973cfa063fdf": [26, 19],
+    "357c895958e3fb69": [43, 13],
+    "364205354d953895": [10, 19],
+    "37af6b57f00fd2ea": [204, 28],
+    "37c9a393cb8c142e": [48, 18],
+    "37d4ed5547b65c40": [5, 46],
+    "385b26d238a1372f": [75, 12],
+    "38ea72122dfffc69": [22, 26],
+    "394f9586b77de879": [14, 8],
+    "397e2e2914838558": null,
+    "3b0c8d312c7f86c3": null,
+    "3b34ea7fcd74c320": [15, 13],
+    "3c010c3c0251c48f": [23, 9],
+    "3ca560e00790b68f": [7, 90],
+    "3e74120d2763055e": [14, 15],
+    "3e943f2a7a27a27f": [4, 119],
+    "3e9a208e019eb3fb": [10, 19],
+    "3ef04eaea7d6582d": [16, 25],
+    "3f3651147d900289": [5, 22],
+    "3fc7a1dd587bce1b": [30, 18],
+    "402ef41de345e802": [4, 119],
+    "406171c98450b898": [12, 21],
+    "40ef0aa850fad83e": [37, 41],
+    "40f89b3a7581a2d0": [15, 25],
+    "40fb4b4533e65699": [7, 60],
+    "4204fba781351563": [21, 6],
+    "422951af87b35e22": [153, 6],
+    "42af8d71d26cbac6": [7, 90],
+    "42dd6f49b45a4c57": [13, 12],
+    "42e044fd929fff61": null,
+    "439293817edef470": [14, 9],
+    "43efd6f4a7256837": [41, 16],
+    "44a4bf086dc56d4f": [13, 100],
+    "4517576b22824f1a": [87, 6],
+    "45fbc77a80958665": [120, 7],
+    "4712e72f0adc168e": [6, 18],
+    "475b269eb0027045": [35, 25],
+    "48a5120c685f19d6": [12, 159],
+    "494002a69d281b95": [19, 13],
+    "49b071cf23b588ab": [38, 11],
+    "49b3d03848867bf5": [64, 20],
+    "4b6df24aa6a6f710": [13, 13],
+    "4b8cde334adfae82": [64, 32],
+    "4bbfe281f37c2521": [5, 46],
+    "4c35989e8572399b": null,
+    "4d6e2e7dc9188e77": [15, 25],
+    "4d9359edcb3283b2": [328, 10],
+    "4dfd6203446f7b74": [41, 13],
+    "4e064154ed90ad90": [13, 5],
+    "4e0c934fcf467d58": [5, 34],
+    "4ebe1ea1ff0181fd": [6, 247],
+    "4fcb27fbac51d613": [33, 27],
+    "50871269e47835c7": [7, 120],
+    "50aa85945f4ccbaa": null,
+    "50c58623ddd938cf": [16, 26],
+    "50c851f5c4809af7": [16, 30],
+    "516da75ee79d018b": [78, 76],
+    "5266411cbec982e0": [25, 30],
+    "52f6190e3d5461ae": [100, 7],
+    "538149f9c77f427b": [13, 5],
+    "5423ba009d54215d": [28, 25],
+    "54376fb82ac4ad3b": [24, 32],
+    "55e3c22b9b835695": [5, 94],
+    "5601dc7e463f66fc": null,
+    "5759142bbf459e2d": [13, 5],
+    "57c5b9a4c5cde067": [14, 84],
+    "57e6ee7b78bc14db": [7, 195],
+    "585f2840788d53c1": [9, 47],
+    "59837500491776f0": [22, 10],
+    "5a052da55da8856d": [27, 24],
+    "5a132a5f047f6ea8": null,
+    "5a6f5f0275404fda": [31, 34],
+    "5b9659dc62c0d3a2": [14, 4],
+    "5c32d840ae4a1537": [28, 40],
+    "5d7fe5ee7658d3e4": [16, 31],
+    "5dff3d726771b503": [4, 59],
+    "5e1ec3ce7d961221": [13, 21],
+    "5e4fa41b47380ff2": [13, 287],
+    "61c0541f924719c9": [14, 84],
+    "61ebe4b7fb44ac41": [10, 19],
+    "61f7389ac4db578d": [13, 21],
+    "6287993c4f99cf8d": [31, 112],
+    "62eb9c6fe0973dd9": [6, 185],
+    "635d9c09e9c1bf55": [12, 43],
+    "64f929b2eca8d72b": [13, 5],
+    "66ce48bcaf356a87": [74, 69],
+    "6779837e94426003": [13, 5],
+    "67a4947aca6f2b19": [15, 7],
+    "67b29f0fef1383af": [15, 62],
+    "6821e25ff82c355a": [7, 20],
+    "68d663e4726cd8e1": [13, 5],
+    "692057b41a783b55": [7, 62],
+    "6aa98649bb282783": [35, 32],
+    "6afed723a13c9ab1": [13, 5],
+    "6b3c7e8764f49cba": [40, 14],
+    "6b4f93b74de08d53": [48, 18],
+    "6c3e4608c1d5aefc": [107, 10],
+    "6d8f70d473c5061e": [7, 19],
+    "6df8676e84658358": [10, 104],
+    "6e1ff4971efdbd2c": [13, 28],
+    "6e2b880a9104da35": [33, 34],
+    "6e4699ece18e9d7d": [41, 34],
+    "6e8670a84227cd6e": [21, 21],
+    "6fb4f0ac539d18fd": [14, 4],
+    "6fd8070f67afdfd8": [40, 32],
+    "70a1efdae120b2f4": [7, 167],
+    "71492e50f965bb76": [7, 19],
+    "724a618ea8162b4f": [6, 216],
+    "7273a3399683b467": [14, 4],
+    "72ba5cc054ecd06b": [20, 26],
+    "72d2a2a87d463d0c": [15, 7],
+    "7370a8531452c568": [4, 59],
+    "743d0e4b7cbef665": [25, 78],
+    "7441fed19c427924": [89, 88],
+    "74df3e09db1f42a8": [14, 8],
+    "75cd2fca4a297560": [13, 195],
+    "7619f11550fbe40c": [22, 35],
+    "77b04507c97d6152": [6, 154],
+    "77e73ff60db32438": [9, 179],
+    "78b61d0868d58d14": null,
+    "7c4dc4bbd7b62437": [71, 63],
+    "7c8f38ff9495ba8a": [4, 59],
+    "7f76893a0d719d78": [14, 16],
+    "7ffedb4cabbcc924": null,
+    "8013269c33b83d45": [104, 10],
+    "81b424d0e41cba7a": [30, 24],
+    "81e20d30a2042e76": [22, 28],
+    "8275f3d4bcdda826": [20, 18],
+    "83247111f883eff6": [26, 25],
+    "83c563f1125a760a": null,
+    "85b8838e1bf03ffd": [31, 51],
+    "878460272c1d00bd": [37, 6],
+    "8831575fc48cf090": [18, 23],
+    "889263db573fdbc0": [41, 13],
+    "88fabc3d6071b092": [13, 56],
+    "897a7afa323b253a": [11, 11],
+    "8b413ca5a33c9172": null,
+    "8ba77e7aef9d1746": [15, 7],
+    "8dad564368639671": [51, 28],
+    "9042d0d1e735d590": [10, 14],
+    "90b5ee57b296d4a1": null,
+    "91333e5b982744fa": [4, 119],
+    "9261cf9f77197a28": [14, 4],
+    "94ecfbd876a0f508": [23, 32],
+    "9501965d103c0a71": null,
+    "956ec12bdaee15a1": [4, 119],
+    "96dfd75111a16549": [4, 119],
+    "981b4608c2a3ce0c": [23, 36],
+    "99aa0f3d7afed3dc": [16, 104],
+    "99f2605c5cd07402": [15, 7],
+    "9a0436e32c3a0da1": [13, 10],
+    "9b885ed58d690869": [22, 70],
+    "9d01461293e08612": [4, 59],
+    "9ddd70bf3ef56cbc": [14, 41],
+    "9e5de99421666958": [15, 50],
+    "9f2a1da24c55774f": [32, 144],
+    "9f74d937288aaa6f": [7, 167],
+    "a0687e0236a2b4a3": [59, 73],
+    "a1584e31545f1e8c": [6, 774],
+    "a1aae9d2457466ac": [15, 7],
+    "a1b000fb73a879ae": [25, 58],
+    "a26a2058694bc686": [11, 23],
+    "a29a945f20b93a6d": [7, 90],
+    "a2f0ba352d55adcb": [64, 62],
+    "a3491ae64dcc697a": [7, 60],
+    "a434eb66762ecacd": [16, 19],
+    "a56c2b0813e68902": [12, 15],
+    "a8ebbb18290b87d9": [6, 49],
+    "a906ef6566122079": [4, 119],
+    "a941b163ddd658d6": [14, 10],
+    "a9c1bd0b09ecd3da": [31, 51],
+    "acd16f1ff1c83ae1": [12, 14],
+    "af119796ca46951d": [11, 29],
+    "afaf61c0a001ee5e": [10, 25],
+    "b0c8d2a0a0320946": [4, 59],
+    "b23769f3fbe99773": [13, 10],
+    "b34fbe33adf0ab2b": [6, 35],
+    "b45563a96e7eb37d": [104, 10],
+    "b52e9bf1c0d0fd25": [8, 114],
+    "b535357191cdfbe4": [4, 119],
+    "b576157f131877f6": [22, 42],
+    "b627db692bef4873": [27, 27],
+    "b76676be89c4369a": [17, 28],
+    "b8d4c03f002d2d73": [6, 119],
+    "b9752da70a4cae7f": [10, 208],
+    "b9942f49c98bb2a3": [53, 53],
+    "bb4aa32cfd04fba7": [4, 59],
+    "bc67ff650ddcfc2c": [14, 8],
+    "bc6eb0c992caaf48": [16, 30],
+    "bd15cd16869cebd8": [18, 23],
+    "bd31766be68a8ba2": null,
+    "c08a3a118d3cef7d": [51, 58],
+    "c3d65198216d46d5": [10, 104],
+    "c4f150ac953ed58f": [68, 28],
+    "c5c640086a1b462e": [21, 42],
+    "c7296e5a43e75b3b": [80, 79],
+    "c739e1019411e8ba": [15, 13],
+    "c909fececf891bf4": [21, 13],
+    "c94dfb71b6883815": [13, 7],
+    "ca4eb7420eee64f8": [11, 47],
+    "caa573486f0b81b0": [21, 6],
+    "cc42c0e76d81e97d": [14, 4],
+    "ce2963ac3d184437": [15, 7],
+    "d07050c042ce1b07": [8, 76],
+    "d2c0a2882c3b4bbd": [13, 14],
+    "d388500f7920d6c5": [10, 19],
+    "d39ab63b1cb924e2": [64, 20],
+    "d4080296b2df3875": [13, 56],
+    "d4263ab82cc5cf2b": [4, 119],
+    "d437af2bc98742c0": [34, 35],
+    "d4930a1edbea5429": [44, 24],
+    "d4a1e1d20749e258": [6, 33],
+    "d77600dfa03baf48": [5, 166],
+    "d78e73a7cde2d849": [28, 8],
+    "d7bce6f6c6e2014a": [11, 8],
+    "d8707ef9830000d5": [6, 421],
+    "d9999ff8b43829ca": [6, 92],
+    "d99eb61330ee0288": [6, 201],
+    "da4209dba2e7842f": null,
+    "dbfafbd89626097b": [16, 72],
+    "dd69cdcb13ac7b54": null,
+    "de36bf5d01d67f8d": [4, 59],
+    "de3abdb3be8531f5": [24, 15],
+    "df6f4c9dda4c7616": null,
+    "df70c3849ec088f8": [14, 8],
+    "df9caab843539add": [17, 6],
+    "e0643064a5044f46": [57, 15],
+    "e0e1327cf8c3358a": [40, 7],
+    "e0f928d71bc4581c": [14, 8],
+    "e1ad959853d2e4e1": [50, 56],
+    "e1ffdee62fd3fd81": [8, 76],
+    "e36a0cee6acab5ec": [8, 114],
+    "e448cde0a139dd5e": null,
+    "e44b15b659e870c3": null,
+    "e4697be5594111d9": [4, 119],
+    "e4ca94c6dc9423b3": [4, 119],
+    "e532c160df1fd590": [32, 48],
+    "e59943b90ecd2254": [4, 59],
+    "e624967f789a3d80": [6, 59],
+    "ee55c1b8f5efa886": [8, 76],
+    "ee8eff882b96ab50": [13, 31],
+    "eeb10d498805c9d6": [14, 8],
+    "ef76d3d7cb1182e9": [5, 118],
+    "ef921889d162928b": [48, 25],
+    "f04c6bc5a7b1110c": [7, 31],
+    "f09d1290f14555c5": [8, 76],
+    "f0b1c4837d4cf9df": [66, 59],
+    "f11052d1ffa19cb5": null,
+    "f25a0e06b9712e27": [28, 160],
+    "f26fdbb8d569f2ab": [60, 73],
+    "f479c91a10ffe054": [4, 59],
+    "f586ed8477c99e4e": [5, 94],
+    "f5909936b464bd00": [7, 180],
+    "f5a287a1531c8e01": [47, 11],
+    "f68b0c9d1e5cea84": [25, 30],
+    "f74a4f8b321aabe2": [13, 225],
+    "fab337582e98b231": [13, 200],
+    "fb0831c1b4cab0d5": [30, 48],
+    "fb694fbe7d7578f6": null,
+    "fd9520a22510f94c": [14, 25],
+    "fe129509cc465305": [14, 4],
+    "fe297988b50ecca5": [14, 9],
+    "ff427a7bb690e27a": [16, 5],
+    "ff6d3a6d92a3a684": null
+  }
+}

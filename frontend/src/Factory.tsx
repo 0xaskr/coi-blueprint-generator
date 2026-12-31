@@ -6,7 +6,7 @@ export function Factory({ sidebar, children, expanded, toggle }: {
   sidebar: ReactNode; children: ReactNode; expanded: boolean; toggle: () => void
 }) {
   const [isResizing, setIsResizing] = useState(false);
-  const [currentWidth, setCurrentWidth] = useState(296);
+  const [currentWidth, setCurrentWidth] = useState(332);
   const sidebarRef = useRef<HTMLDivElement>(null);
 
   // Handle mouse down on resize handle

@@ -69,6 +69,7 @@ class Recipe:
     cycle_seconds: float = 60.0
     tier: int | None = None
     source_recipe_id: str | None = None
+    power: float | None = None
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "Recipe":
@@ -91,6 +92,7 @@ class Recipe:
             source_recipe_id=None if value.get("source_recipe_id") is None else str(value.get("source_recipe_id")),
             tech=None if value.get("tech") is None else str(value.get("tech")),
             cycle_seconds=cycle,
+            power=None if value.get("power") is None else _number(value["power"], f"配方 {recipe_id}.power"),
             tier=None if value.get("tier") is None else int(value.get("tier")),
         )
 
@@ -131,6 +133,8 @@ class PlanningRequest:
     blueprint_save: int | None = None
     prototype_snapshot: dict[str, Any] | None = None
     locked_prototypes: set[str] | None = None
+    # 仅限离线复测作者的无仓管道边界。from_dict 不接受此字段，工作台始终按厂界规则建仓。
+    comparison_pipes: frozenset[str] = field(default_factory=frozenset, init=False)
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "PlanningRequest":
@@ -153,6 +157,8 @@ class PlanningRequest:
             machine_id = str(raw.get("id", raw.get("name", "")))
             if not machine_id:
                 raise ValueError("机器缺少 id")
+            if machine_id in machines:
+                raise ValueError(f"机器 ID 重复 {machine_id}")
             machines[machine_id] = MachineRule(
                 id=machine_id,
                 tech=None if raw.get("tech") is None else str(raw.get("tech")),
@@ -162,6 +168,8 @@ class PlanningRequest:
                 tier=None if raw.get("tier") is None else int(raw.get("tier")),
             )
         recipes = [Recipe.from_dict(raw) for raw in rules.get("recipes", [])]
+        if len({recipe.id for recipe in recipes}) != len(recipes):
+            raise ValueError("规划配方 ID 重复")
         progress = value.get("progress", {})
         if not isinstance(progress, Mapping):
             raise ValueError("progress 必须是对象")
@@ -176,6 +184,16 @@ class PlanningRequest:
             if "steam_build" in value:
                 expected["steam_build"] = value["steam_build"]
             validate_snapshot(prototypes, rules, expected)
+            for recipe in recipes:
+                bindings = prototypes["machines"].get(recipe.machine, {}).get("recipes", {})
+                cycle = bindings.get(recipe.source_recipe_id or recipe.id, {}).get("cycle")
+                if cycle is None:
+                    continue
+                factor = 60.0 / cycle["seconds"]
+                if (recipe.cycle_seconds != cycle["seconds"] or recipe.power != cycle["power_kw"]
+                        or recipe.inputs != _rates(cycle["inputs"], "cycle.inputs", factor)
+                        or recipe.outputs != _rates(cycle["outputs"], "cycle.outputs", factor)):
+                    raise ValueError(f"配方 {recipe.id} 的产消量、周期或功率与原版快照不一致")
             version = version or prototypes["game_version"]
             save = prototypes["save_version"]
         package = rules.get("rule_package", value.get("rule_package"))
@@ -211,8 +229,16 @@ class PlanningRequest:
             keep_zero=True,
         )
         preferences = dict(value.get("preferences", {})) if isinstance(value.get("preferences", {}), Mapping) else {}
+        preferences.setdefault("buffer_io", bool(prototypes and ("storages" in prototypes or value.get("game_data")
+                                                               or value.get("_game_version"))))
+        if type(preferences["buffer_io"]) is not bool:
+            raise ValueError("preferences.buffer_io 必须为布尔值")
         if "rectangle" in value and "rectangle" not in preferences:
             preferences["rectangle"] = value["rectangle"]
+        iterations = value.get("layout_iterations", preferences.get("layout_iterations", 30_000 if prototypes else 3000))
+        if type(iterations) is not int or iterations < 1:
+            raise ValueError("layout_iterations 必须为正整数")
+        preferences["layout_iterations"] = iterations
         disabled = {str(item) for item in value.get("disabled_recipes", [])}
         locked_raw = value.get("locked_recipes", {})
         locked = {str(material): str(recipe) for material, recipe in locked_raw.items()} if isinstance(locked_raw, Mapping) else {}
@@ -307,7 +333,8 @@ def _round_rates(values: Mapping[str, float]) -> dict[str, float]:
     return {key: round(value, 9) for key, value in sorted(values.items()) if abs(value) > EPSILON}
 
 
-def plan_production(request: PlanningRequest, *, _prefer_depth: bool = False) -> ProductionPlan:
+def plan_production(request: PlanningRequest, *, _prefer_depth: bool = False,
+                    minimum_counts: Mapping[str, int] | None = None) -> ProductionPlan:
     diagnostics: list[str] = list(request.data_diagnostics)
     missing_materials: set[str] = set()
     cycle_materials: set[str] = set()
@@ -461,6 +488,14 @@ def plan_production(request: PlanningRequest, *, _prefer_depth: bool = False) ->
             return float("inf")
         return 0.0
 
+    def credited_output(material: str) -> float:
+        # 锁定的需求必须由指定配方负责，其他配方的同名副产物仍计入净产出。
+        locked = request.locked_recipes.get(material)
+        if not locked:
+            return gross.get(material, 0.0)
+        return sum(recipe.outputs[material] * run_rates.get(locked, 0.0)
+                   for recipe in by_output.get(material, []) if recipe.id == locked)
+
     while queue and iterations < max_iterations:
         iterations += 1
         material = queue.pop(0)
@@ -470,7 +505,7 @@ def plan_production(request: PlanningRequest, *, _prefer_depth: bool = False) ->
         # 外供只能覆盖内部消耗。目标本身必须由配方产出，自动外供也遵守
         # 同一边界，避免把外部原料直接计入净产量。
         ext_used[material] = min(internal.get(material, 0.0), ext_capacity)
-        covered = ext_used[material] + gross.get(material, 0.0)
+        covered = ext_used[material] + credited_output(material)
         deficit = demand - covered
         if deficit <= EPSILON:
             continue
@@ -512,7 +547,7 @@ def plan_production(request: PlanningRequest, *, _prefer_depth: bool = False) ->
             # 成必须继续加工的需求，导致真实规则包出现无意义的循环。
             if (
                 output in required
-                and gross.get(output, 0.0) + ext_used.get(output, 0.0)
+                and credited_output(output) + ext_used.get(output, 0.0)
                 < required[output] - EPSILON
                 and output not in queued
             ):
@@ -541,7 +576,7 @@ def plan_production(request: PlanningRequest, *, _prefer_depth: bool = False) ->
     net: dict[str, float] = {}
     for material in materials:
         net[material] = gross.get(material, 0.0) + ext_used.get(material, 0.0) - internal.get(material, 0.0)
-        deficit = required.get(material, 0.0) - gross.get(material, 0.0) - ext_used.get(material, 0.0)
+        deficit = required.get(material, 0.0) - credited_output(material) - ext_used.get(material, 0.0)
         if deficit > EPSILON:
             shortfalls[material] = deficit
 
@@ -556,12 +591,53 @@ def plan_production(request: PlanningRequest, *, _prefer_depth: bool = False) ->
     for material in sorted(self_cycle_materials - cycle_materials):
         diagnostics.append(f"物料 {material} 存在未截断的自循环")
 
+    # 按各排放源的实际负荷配烟囱。生产目标或下游已消耗的部分不能重复排掉。
+    sink = None
+    exhaust = "Product_Exhaust"
+    excess = net.get(exhaust, 0) - request.targets.get(exhaust, 0)
+    if request.preferences.get("buffer_io") and excess > EPSILON and not shortfalls:
+        remaining = excess
+        loads = []
+        for key in sorted(run_rates, reverse=True):
+            recipe = next(r for r in allowed if r.id == key)
+            if exhaust not in recipe.outputs:
+                continue
+            count = max(1, ceil(run_rates[key]-EPSILON), (minimum_counts or {}).get(key, 1))
+            per_machine = recipe.outputs[exhaust] * run_rates[key] / count
+            for _ in range(count):
+                if remaining <= EPSILON:
+                    break
+                loads.append(min(remaining, per_machine))
+                remaining -= loads[-1]
+        stacks = [r for r in allowed if r.source_recipe_id == "SmokeStackExhaust"
+                  and set(r.inputs) == {exhaust} and r.inputs[exhaust] >= max(loads, default=0)-EPSILON
+                  and r.id not in run_rates]
+        if loads and stacks and remaining <= EPSILON:
+            sink = min(stacks, key=lambda r: (r.inputs[exhaust], r.id))
+            run_rates[sink.id] = excess / sink.inputs[exhaust]
+            internal[exhaust] = internal.get(exhaust, 0) + excess
+            net[exhaust] -= excess
+            for material, rate in sink.outputs.items():
+                produced = rate * run_rates[sink.id]
+                gross[material] = gross.get(material, 0) + produced
+                net[material] = net.get(material, 0) + produced
+        else:
+            shortfalls[exhaust] = excess
+            diagnostics.append("没有可处理剩余废气的已解锁烟囱配方")
+
     machines_by_type: dict[str, int] = {}
     recipe_rows: list[dict[str, Any]] = []
+    resource_usage: dict[str, float] = {}
     for recipe_id, machine_equivalents in sorted(run_rates.items()):
         recipe = next(recipe for recipe in allowed if recipe.id == recipe_id)
-        count = max(1, ceil(machine_equivalents - EPSILON))
+        count = max(1, ceil(machine_equivalents - EPSILON), (minimum_counts or {}).get(recipe_id, 1))
+        if recipe is sink:
+            count = len(loads)
         machines_by_type[recipe.machine] = machines_by_type.get(recipe.machine, 0) + count
+        # 同一机器切换配方时功率可能变化，预算按各配方设备同时运行的需求核算。
+        power = recipe.power if recipe.power is not None else request.machines[recipe.machine].power
+        if power > EPSILON:
+            resource_usage["power"] = resource_usage.get("power", 0.0) + power * count
         recipe_rows.append({
             "recipe_id": recipe.id,
             "source_recipe_id": recipe.source_recipe_id or recipe.id,
@@ -572,17 +648,14 @@ def plan_production(request: PlanningRequest, *, _prefer_depth: bool = False) ->
             "input_rates": _round_rates({key: value * machine_equivalents for key, value in recipe.inputs.items()}),
             "output_rates": _round_rates({key: value * machine_equivalents for key, value in recipe.outputs.items()}),
         })
+        if recipe is sink:
+            recipe_rows[-1]["load_fractions"] = [rate/excess for rate in reversed(loads)]
 
     feasible = not shortfalls
     if not feasible:
         diagnostics.insert(0, "规划不可行，请先处理物料缺口或科技/配方约束")
     if not allowed and request.targets:
         diagnostics.insert(0, "当前科技快照没有可用配方")
-    resource_usage: dict[str, float] = {}
-    for machine_id, count in machines_by_type.items():
-        machine = request.machines[machine_id]
-        if machine.power > EPSILON:
-            resource_usage["power"] = resource_usage.get("power", 0.0) + machine.power * count
     budget_shortfalls: dict[str, float] = {}
     for resource, limit in request.budget.items():
         used = resource_usage.get(resource, 0.0)
@@ -593,7 +666,7 @@ def plan_production(request: PlanningRequest, *, _prefer_depth: bool = False) ->
         feasible = False
         diagnostics.insert(0, "严格预算模式排除了当前方案")
     if not _prefer_depth and not feasible:
-        depth_plan = plan_production(request, _prefer_depth=True)
+        depth_plan = plan_production(request, _prefer_depth=True, minimum_counts=minimum_counts)
         if depth_plan.feasible:
             return depth_plan
     return ProductionPlan(

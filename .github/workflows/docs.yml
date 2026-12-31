@@ -10,4 +10,5 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 tools/check_docs.py
+      - run: python3 tools/build_dense.py
       - run: python3 -m unittest discover -s tests -v

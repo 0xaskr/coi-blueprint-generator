@@ -3,7 +3,7 @@ import { ArrowsRightLeftIcon, BoltIcon, ChartPieIcon, Squares2X2Icon } from '@he
 import { Handle, Position, useStore, useUpdateNodeInternals, type NodeProps } from '@xyflow/react'
 import { useContext, useState } from 'react'
 import { color, MachineIcon, ProductIcon } from '../Icons'
-import { fmt, machine, materialName, percent } from '../model'
+import { fmt, machine, materialName, percent, recipeInfo } from '../model'
 import HandleList from './HandleList'
 import { Highlight } from './highlight'
 import type { PortNode, RecipeNode } from './network'
@@ -59,8 +59,8 @@ export function RecipeNodeView({ id, data: { run, vertical } }: NodeProps<Recipe
         {handles(Position.Right, !ltr)}
       </div>
       <div className="recipe-node-infra-bar flex justify-around text-sm border-white/20 pt-2 border-t">
-        <InfrastructureIcon icon={BoltIcon} name="电力" amount={fmt(device.power * count)} />
-        <InfrastructureIcon icon={ChartPieIcon} name="利用率" amount={percent(run.utilization)} />
+        <InfrastructureIcon icon={BoltIcon} name="电力" amount={fmt((recipeInfo(run.recipe_id)?.power ?? device.power) * count) + ' kW'} />
+        <InfrastructureIcon icon={ChartPieIcon} name="平均利用率" amount={percent(run.utilization)} />
         <InfrastructureIcon icon={Squares2X2Icon} name="设备占地" amount={fmt(device.width * device.length * count) + ' 格'} />
       </div>
       {vertical && <Handle id={output} type="source" isConnectable={false} position={Position.Bottom} style={dot(output)} />}

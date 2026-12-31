@@ -87,7 +87,7 @@ def _transform_blob(entity: Entity, *, y_origin: int | None) -> bytes:
         writer.i(-entity.y)
     writer.i(entity.z)
     writer.i(entity.rotation)
-    writer.u(0)
+    writer.u(int(entity.mirror))
     return bytes(writer.data_bytes)
 
 
@@ -102,7 +102,7 @@ def _unit_step(first: Point, second: Point) -> Point:
     return tuple((value > 0) - (value < 0) for value in delta)  # type: ignore[return-value]
 
 
-def _transport_path(connection: Connection, *, y_origin: int = 0) -> tuple[list[Point], Point, Point]:
+def _transport_path(connection: Connection, *, y_origin: int = 0, native: bool = False) -> tuple[list[Point], Point, Point]:
     """从端口各缩进一格，保留原折线主点而不逐格展开长线。"""
     path = connection.path
     if len(path) < 2:
@@ -111,15 +111,56 @@ def _transport_path(connection: Connection, *, y_origin: int = 0) -> tuple[list[
     last_step = _unit_step(path[-2], path[-1])
     first = _add(path[0], first_step)
     last = _add(path[-1], last_step, -1)
-    if first == last or (len(path) == 2 and (first == path[-1] or last == path[0])):
-        raise BlueprintCodeError(f"线路 {connection.id} 缩进后少于两个输送格")
-    points = [first, *path[1:-1], last]
-    if points[0] == points[1]:
-        points.pop(0)
-    if points[-1] == points[-2]:
-        points.pop()
+    if native:
+        # 原版布局已按格校验。Trajectory 只写运输格，单格转弯只需一个主点。
+        tiles = path[1:-1]
+        if not tiles:
+            raise BlueprintCodeError(f"线路 {connection.id} 缺少运输格")
+        # 竖直段与水平段的衔接也必须保留，否则会把升降管写成斜线。
+        if any(z != tiles[0][2] for _, _, z in tiles) and not connection.transport.startswith("Pipe"):
+            from .elevation import belt_profile
+
+            points, _, _ = belt_profile(tiles)
+        else:
+            points = tiles if len(tiles) == 1 else [
+                tiles[0], *(b for a, b, c in zip(tiles, tiles[1:], tiles[2:])
+                            if _unit_step(a, b) != _unit_step(b, c)), tiles[-1],
+            ]
+    else:
+        if first == last or (len(path) == 2 and (first == path[-1] or last == path[0])):
+            raise BlueprintCodeError(f"线路 {connection.id} 缩进后少于两个输送格")
+        points = [first, *path[1:-1], last]
+        if points[0] == points[1]:
+            points.pop(0)
+        if points[-1] == points[-2]:
+            points.pop()
     route = [(x, y_origin - y, z) for x, y, z in points]
     return route, (-first_step[0], first_step[1], -first_step[2]), (last_step[0], -last_step[1], last_step[2])
+
+
+def _pillar_blob(blueprint: Blueprint, connection: Connection, snapshot: Mapping[str, Any]) -> bytes | None:
+    from .elevation import supports, transport_rule
+
+    if any(z for _, _, z in connection.path):
+        rule = transport_rule(snapshot, connection.transport)
+        if not rule:
+            raise BlueprintCodeError(f"线路 {connection.id} 缺少已核验的跨层运输规则")
+        try:
+            columns = supports(blueprint, connection, rule)
+        except ValueError as exc:
+            raise BlueprintCodeError(f"线路 {connection.id} 支柱校验失败，{exc}") from exc
+    else:
+        rule = snapshot.get("transport_geometry", {}).get(connection.transport, {})
+        if not connection.transport.startswith("Pipe") or not rule.get("needs_pillars_at_ground"):
+            return None
+        columns = [(x, y) for x, y, _ in connection.path[1:-1]]
+    # Pillars 与 Trajectory 使用同一游戏坐标原点。高度由轨迹确定，支柱只存 XY。
+    writer = BlobWriter()
+    writer.u(len(columns))
+    for x, y in columns:
+        writer.i(x)
+        writer.i(blueprint.length - 1 - y)
+    return bytes(writer.data_bytes)
 
 
 def _recipe_id(entity: Entity, request: PlanningRequest) -> str | None:
@@ -156,10 +197,16 @@ def encode_blueprint(
         raise BlueprintCodeError("缺少游戏版本，无法生成游戏蓝图码")
     if not blueprint.entities:
         raise BlueprintCodeError("蓝图没有设备，无法生成游戏蓝图码")
-    if blueprint.height != 1:
-        raise BlueprintCodeError("当前编码器只支持单层 z=0 布局，保留预览但拒绝生成蓝图码")
+    top = max((z for line in blueprint.connections for _, _, z in line.path), default=0)
+    if snapshot is None and (blueprint.height != 1 or top):
+        raise BlueprintCodeError("未使用原型快照时只支持单层 z=0 布局")
+    if blueprint.height != top + 1:
+        raise BlueprintCodeError("蓝图高度与最高运输格不符")
+    mini = {p["id"] for p in (snapshot or {}).get("mini_zips", {}).values()}
     for entity in blueprint.entities:
-        if entity.mirror:
+        if entity.z != 0 and (entity.prototype not in mini or "trunk_trees" not in blueprint.metadata):
+            raise BlueprintCodeError(f"设备 {entity.id} 必须放置在地面")
+        if entity.mirror and not (snapshot or {}).get("machines", {}).get(entity.prototype, {}).get("reflections"):
             raise BlueprintCodeError(f"设备 {entity.id} 使用了未经验证的镜像")
     if snapshot is not None:
         if snapshot.get("library_version") != 7:
@@ -182,7 +229,7 @@ def encode_blueprint(
         y_origin = None
         evidence = "受控模板实验未使用原型快照，设备端口和运输容量未按原版核验"
     # 外部传入的报告不参与安全判定，始终校验当前蓝图对象。
-    report = GeometryValidator().validate(blueprint)
+    report = GeometryValidator().validate(blueprint, snapshot=snapshot)
     if not report.valid:
         details = "，".join(issue.message for issue in report.issues[:3])
         raise BlueprintCodeError(f"几何校验未通过，{details}")
@@ -198,7 +245,9 @@ def encode_blueprint(
     writer.u(header_save)
     writer.string(label[:92])
     writer.string(description or "COI 规划器生成。外部物料边界需要在游戏内连接到进料或出料设施。")
-    writer.u(len(blueprint.entities) + len(blueprint.connections))
+    # 相邻端口在游戏中直接相接，不写空的 Trajectory。
+    transports = [c for c in blueprint.connections if snapshot is None or len(c.path) > 2]
+    writer.u(len(blueprint.entities) + len(transports))
 
     for entity in blueprint.entities:
         ints: dict[str, int] = {}
@@ -214,20 +263,24 @@ def encode_blueprint(
         recipe = _recipe_id(entity, request)
         if recipe:
             lists["Recipes"] = [recipe]
-        writer.map(ints, writer.i)
+        if snapshot and entity.prototype in snapshot.get("storages", {}):
+            strings["StorageStoredProduct"] = entity.metadata["stored_product"]
+        writer.map(ints if entity.recipe or snapshot is None else {}, writer.i)
         writer.map(bools, lambda value: writer.u(1 if value else 0))
         writer.map(strings, writer.string)
         writer.map(lists, lambda values: (writer.u(len(values)), [writer.string(value) for value in values]))
         writer.map(blobs, writer.raw)
 
-    for connection in blueprint.connections:
+    for connection in transports:
         material = connection.material or ""
         prototype = connection.transport if snapshot is not None else transport_prototype(
             request.product_shapes.get(material), request.preferences,
         )
         if prototype is None:
             raise BlueprintCodeError(f"线路 {connection.id} 的物料 {material} 没有可用的 COI 运输原型")
-        path, start_direction, target_direction = _transport_path(connection, y_origin=y_origin or 0)
+        path, start_direction, target_direction = _transport_path(
+            connection, y_origin=y_origin or 0, native=snapshot is not None,
+        )
         trajectory = BlobWriter()
         for value in start_direction + target_direction:
             trajectory.i(value)
@@ -240,7 +293,10 @@ def encode_blueprint(
         writer.map({}, lambda value: None)
         writer.map({"Prototype": prototype}, writer.string)
         writer.map({}, lambda value: None)
-        writer.map({"Trajectory": bytes(trajectory.data_bytes)}, writer.raw)
+        blobs = {"Trajectory": bytes(trajectory.data_bytes)}
+        if snapshot is not None and (columns := _pillar_blob(blueprint, connection, snapshot)):
+            blobs["Pillars"] = columns
+        writer.map(blobs, writer.raw)
 
     for _ in range(8):
         writer.u(0)
@@ -253,6 +309,6 @@ def encode_blueprint(
     return BlueprintCodeResult(
         code=f"B{len(encoded)}:{encoded}",
         diagnostics=tuple(diagnostics),
-        entity_count=len(blueprint.entities) + len(blueprint.connections),
-        transport_count=len(blueprint.connections),
+        entity_count=len(blueprint.entities) + len(transports),
+        transport_count=len(transports),
     )

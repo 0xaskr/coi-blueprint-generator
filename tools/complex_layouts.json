@@ -1,0 +1,155 @@
+{
+  "1119.1": {
+    "xy": [28, 30],
+    "targets": {"MedicalSupplies": 96},
+    "inputs": {"Steel": 48, "Plastic": 60, "Ethanol": 18},
+    "outputs": {"MedicalSupplies": 96},
+    "locks": {"MedicalEquipment": "MedicalEquipmentAssembly@AssemblyElectrifiedT2", "MedicalSupplies": "MedicalSuppliesAssembly@AssemblyElectrifiedT2", "Disinfectant": "DisinfectantProduction@ChemicalPlant"},
+    "counts": {"AssemblyElectrifiedT2": 12, "ChemicalPlant": 4},
+    "tier": 2
+  },
+  "542.13": {
+    "xy": [42, 37],
+    "targets": {"Copper": 288},
+    "inputs": {"Acid": 72, "CopperOreCrushed": 288, "Sand": 36, "Coal": 90},
+    "outputs": {"Copper": 288, "Slag": 108, "Exhaust": 216},
+    "locks": {"ImpureCopper": "CopperCasting@CasterT2", "Copper": "CopperElectrolysisProcess", "MoltenCopper": "CopperSmeltingT2"},
+    "counts": {"CasterT2": 12, "CopperElectrolysis": 12, "SmeltingFurnaceT2": 6},
+    "tier": 2
+  },
+  "758.7": {
+    "xy": [25, 27],
+    "targets": {"Iron": 96},
+    "inputs": {"IronOre": 120, "Coal": 48},
+    "outputs": {"Slag": 48, "Exhaust": 96, "Iron": 96},
+    "locks": {"MoltenIron": "IronSmeltingT1Coal", "Iron": "IronCasting@Caster"},
+    "counts": {"SmeltingFurnaceT1": 4, "Caster": 8},
+    "tier": 1
+  },
+  "542.0": {
+    "xy": [25, 37],
+    "targets": {"Iron": 144},
+    "inputs": {"IronOre": 180, "Coal": 72},
+    "outputs": {"Slag": 72, "Exhaust": 144, "Iron": 144},
+    "locks": {"MoltenIron": "IronSmeltingT1Coal", "Iron": "IronCasting@Caster"},
+    "counts": {"SmeltingFurnaceT1": 6, "Caster": 12},
+    "tier": 1
+  },
+  "542.1": {
+    "xy": [25, 37],
+    "targets": {"Iron": 288},
+    "inputs": {"IronOreCrushed": 288, "Limestone": 36, "Coal": 90},
+    "outputs": {"Iron": 288, "Slag": 108, "Exhaust": 216},
+    "locks": {"Iron": "IronCasting@CasterT2", "MoltenIron": "IronSmeltingT2"},
+    "counts": {"CasterT2": 12, "SmeltingFurnaceT2": 6},
+    "tier": 1
+  },
+  "542.15": {
+    "xy": [31, 24],
+    "targets": {"Steel": 48},
+    "inputs": {"Water": 24, "IronOre": 120, "Coal": 48},
+    "outputs": {"Nitrogen": 72, "Exhaust": 192, "Steel": 48, "Slag": 48},
+    "locks": {"Oxygen": "AirSeparation", "MoltenSteel": "SteelSmelting", "Steel": "SteelCastingCooled@CasterCooled", "MoltenIron": "IronSmeltingT1Coal"},
+    "counts": {"AirSeparator": 2, "OxygenFurnace": 4, "CasterCooled": 4, "SmeltingFurnaceT1": 4},
+    "tier": 1
+  },
+  "542.16": {
+    "xy": [31, 24],
+    "targets": {"Steel": 96},
+    "inputs": {"Water": 48, "IronOreCrushed": 192, "Limestone": 24, "Coal": 60},
+    "outputs": {"Exhaust": 288, "Steel": 96, "Nitrogen": 72, "Slag": 72},
+    "locks": {"MoltenSteel": "SteelSmeltingT2", "Steel": "SteelCastingCooled@CasterCooledT2", "Oxygen": "AirSeparation", "MoltenIron": "IronSmeltingT2"},
+    "counts": {"OxygenFurnaceT2": 4, "CasterCooledT2": 4, "AirSeparator": 2, "SmeltingFurnaceT2": 4},
+    "tier": 1
+  },
+  "425.1": {
+    "xy": [42, 42],
+    "targets": {"Steel": 72},
+    "inputs": {"IronOre": 180, "Coal": 72, "Water": 36},
+    "outputs": {"Exhaust": 288, "Slag": 72, "Steel": 72, "Nitrogen": 108},
+    "locks": {"MoltenSteel": "SteelSmelting", "MoltenIron": "IronSmeltingT1Coal", "Steel": "SteelCastingCooled@CasterCooled", "Oxygen": "AirSeparation"},
+    "counts": {"OxygenFurnace": 6, "SmeltingFurnaceT1": 6, "CasterCooled": 6, "AirSeparator": 3},
+    "tier": 2
+  },
+  "758.15": {
+    "xy": [38, 35],
+    "targets": {"Copper": 39, "Iron": 96, "ConcreteSlab": 24},
+    "inputs": {"IronOre": 120, "Coal": 78, "CopperOre": 60, "Water": 24, "Limestone": 36},
+    "outputs": {"Slag": 72, "Exhaust": 168, "Copper": 39, "Iron": 96, "ConcreteSlab": 24},
+    "locks": {"MoltenIron": "IronSmeltingT1Coal", "MoltenCopper": "CopperSmeltingT1", "ImpureCopper": "CopperCasting@Caster", "Copper": "CopperElectrolysisWithWater", "Iron": "IronCasting@Caster", "ConcreteSlab": "SimpleConcreteMaking"},
+    "counts": {"SmeltingFurnaceT1": 6, "Caster": 12, "CopperElectrolysis": 2, "BricksMaker": 2},
+    "tier": 1
+  },
+  "758.24": {
+    "xy": [41, 33],
+    "targets": {"ConstructionParts2": 12, "MechanicalParts": 18, "Electronics": 10, "VehicleParts": 4},
+    "inputs": {"Iron": 48, "Wood": 18, "ConcreteSlab": 24, "Rubber": 4, "Copper": 24},
+    "outputs": {"Electronics": 10, "ConstructionParts2": 12, "MechanicalParts": 18, "VehicleParts": 4},
+    "locks": {"ConstructionParts": "CpAssembly@AssemblyManual", "ConstructionParts2": "Cp2Assembly@AssemblyManual", "MechanicalParts": "MechPartsIronAssembly@AssemblyManual", "Electronics": "ElectronicsAssembly@AssemblyManual", "VehicleParts": "VehicleParts1Assembly@AssemblyManual"},
+    "counts": {"AssemblyManual": 17},
+    "tier": 1
+  },
+  "1119.2": {
+    "xy": [41, 45],
+    "targets": {"MedicalSupplies2": 96},
+    "inputs": {"Steel": 48, "Plastic": 60, "Ethanol": 18, "Sugar": 24, "Ammonia": 6, "Oxygen": 48},
+    "outputs": {"MedicalSupplies2": 96, "CarbonDioxide": 24},
+    "locks": {"MedicalEquipment": "MedicalEquipmentAssembly@AssemblyElectrifiedT2", "MedicalSupplies": "MedicalSuppliesAssembly@AssemblyElectrifiedT2", "Disinfectant": "DisinfectantProduction@ChemicalPlant", "MedicalSupplies2": "MedicalSupplies2Assembly@AssemblyElectrifiedT2", "Antibiotics": "AntibioticsFermentation"},
+    "counts": {"AssemblyElectrifiedT2": 16, "ChemicalPlant": 4, "FermentationTank": 6},
+    "tier": 2
+  },
+  "1119.3": {
+    "xy": [41, 54],
+    "targets": {"MedicalSupplies2": 192},
+    "inputs": {"Steel": 96, "Plastic": 120, "Ethanol": 36, "Sugar": 48, "Ammonia": 12, "Oxygen": 96},
+    "outputs": {"MedicalSupplies2": 192, "CarbonDioxide": 48},
+    "locks": {"MedicalEquipment": "MedicalEquipmentAssembly@AssemblyRoboticT1", "MedicalSupplies": "MedicalSuppliesAssembly@AssemblyRoboticT1", "MedicalSupplies2": "MedicalSupplies2Assembly@AssemblyRoboticT1", "Disinfectant": "DisinfectantProduction@ChemicalPlant", "Antibiotics": "AntibioticsFermentation"},
+    "counts": {"AssemblyRoboticT1": 16, "ChemicalPlant": 8, "FermentationTank": 12},
+    "tier": 3
+  },
+  "1119.4": {
+    "xy": [63, 56],
+    "targets": {"MedicalSupplies3": 192},
+    "inputs": {"Steel": 108, "Plastic": 120, "Ethanol": 36, "Sugar": 48, "Ammonia": 36, "Oxygen": 96, "Poppy": 48, "Acid": 24, "Glass": 24, "HydrogenFluoride": 48},
+    "outputs": {"MedicalSupplies3": 192, "CarbonDioxide": 48},
+    "locks": {"MedicalEquipment": "MedicalEquipmentAssembly@AssemblyRoboticT1", "MedicalSupplies": "MedicalSuppliesAssembly@AssemblyRoboticT1", "MedicalSupplies3": "MedicalSupplies3Assembly@AssemblyRoboticT1", "MedicalSupplies2": "MedicalSupplies2Assembly@AssemblyRoboticT1", "Disinfectant": "DisinfectantProduction@ChemicalPlant", "Antibiotics": "AntibioticsFermentation", "Morphine": "MorphineProduction", "Anesthetics": "AnestheticsProduction"},
+    "counts": {"AssemblyRoboticT1": 20, "ChemicalPlant": 8, "FermentationTank": 12, "ChemicalPlant2": 8},
+    "tier": 3
+  },
+  "1119.5": {
+    "xy": [73, 56],
+    "targets": {"MedicalSupplies3": 384},
+    "inputs": {"Steel": 216, "Plastic": 240, "Ethanol": 72, "Sugar": 96, "Ammonia": 72, "Oxygen": 192, "Poppy": 96, "Acid": 48, "Glass": 48, "HydrogenFluoride": 96},
+    "outputs": {"MedicalSupplies3": 384, "CarbonDioxide": 96},
+    "locks": {"MedicalEquipment": "MedicalEquipmentAssembly@AssemblyRoboticT2", "MedicalSupplies": "MedicalSuppliesAssembly@AssemblyRoboticT2", "MedicalSupplies3": "MedicalSupplies3Assembly@AssemblyRoboticT2", "MedicalSupplies2": "MedicalSupplies2Assembly@AssemblyRoboticT2", "Disinfectant": "DisinfectantProduction@ChemicalPlant2", "Antibiotics": "AntibioticsFermentation", "Morphine": "MorphineProduction", "Anesthetics": "AnestheticsProduction"},
+    "counts": {"AssemblyRoboticT2": 20, "ChemicalPlant2": 24, "FermentationTank": 24},
+    "tier": 3
+  },
+  "1204.1": {
+    "xy": [38, 17],
+    "targets": {"ConcreteSlab": 96},
+    "inputs": {"Sand": 24, "Water": 48, "Slag": 72, "Limestone": 36, "Coal": 6},
+    "outputs": {"ConcreteSlab": 96, "Exhaust": 36},
+    "locks": {"ConcreteSlab": "ConcreteMixingSlag@ConcreteMixerT2", "SlagCrushed": "SlagCrushing@Crusher", "Cement": "CementProduction"},
+    "counts": {"ConcreteMixerT2": 4, "Crusher": 3, "RotaryKiln": 4},
+    "tier": 2
+  },
+  "758.27": {
+    "xy": [27, 30],
+    "targets": {"Diesel": 48, "FertilizerOrganic": 24},
+    "inputs": {"Wheat": 72, "Dirt": 12},
+    "outputs": {"Diesel": 48, "Water": 6, "Nitrogen": 36, "FertilizerOrganic": 24},
+    "locks": {"FuelGas": "WheatDigestion", "Compost": "WheatDigestion", "Diesel": "FuelGasReforming", "Oxygen": "AirSeparation", "FertilizerOrganic": "OrganicFertilizerProductionDirt@IndustrialMixer"},
+    "counts": {"AnaerobicDigester": 6, "HydroCrackerT1": 2, "AirSeparator": 1, "IndustrialMixer": 1},
+    "tier": 2
+  },
+  "1037.0": {
+    "xy": [52, 30],
+    "targets": {"Hydrogen": 49.77777777777778},
+    "inputs": {"WasteWater": 480, "Chlorine": 48, "Coal": 2, "Rock": 24},
+    "outputs": {"Water": 356.444444444, "Compost": 18, "Hydrogen": 49.777777778, "CarbonDioxide": 48},
+    "locks": {"Sludge": "WaterTreatmentT2", "FuelGas": "SludgeDigestion", "Hydrogen": "HydrogenReforming", "FilterMedia": "FilterMediaMixingM@IndustrialMixer", "Gravel": "RockCrushing@Crusher", "ManufacturedSand": "GravelCrushing@Crusher", "SteamHi": "SteamGenerationFuelGas", "Water": "WaterTreatmentT2"},
+    "counts": {"WaterTreatmentPlant": 3, "AnaerobicDigester": 6, "HydrogenReformer": 2, "IndustrialMixer": 1, "Crusher": 2, "BoilerGas": 1},
+    "tier": 2
+  }
+}

@@ -82,6 +82,23 @@ class ServerTests(unittest.TestCase):
         self.assertTrue(result["feasible"])
         self.assertEqual(result["machine_count"], 0)
 
+    def test_repack_single_code_and_reject_malformed_data(self):
+        from unittest.mock import patch
+        from tests.test_repack import fixture, sample
+
+        url = self.base_url + "/repack"
+        with patch("coi_blueprint.game_data.load_rule_package") as load:
+            load.return_value.prototype_snapshot = sample()
+            with urlopen(url, json.dumps({"blueprint_code": fixture()}).encode()) as response:
+                result = json.load(response)
+            self.assertEqual((result["before"]["area"], result["after"]["area"]), (8, 3))
+            self.assertTrue(result["blueprint_code"].startswith("B"))
+            with self.assertRaises(HTTPError) as error:
+                urlopen(url, b'{"blueprint_code":"B5:xyz"}')
+            with error.exception as response:
+                self.assertEqual(response.code, 400)
+                self.assertFalse(json.load(response)["valid"])
+
     def test_synthetic_catalog_endpoint_is_available_offline(self):
         with urlopen(self.base_url + "/catalog") as response:
             catalog = json.load(response)

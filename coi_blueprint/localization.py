@@ -239,7 +239,8 @@ PRODUCT_NAMES_ZH = {
 }
 
 MACHINE_NAMES_ZH = {
-  "FoodMill": "磨",
+  "FoodMill": "食品磨坊",
+  "LandWaterPump": "地下水泵",
   "FoodProcessor": "食品加工机",
   "BakingUnit": "烘焙单元",
   "BasicDieselDistiller": "初级蒸馏塔",
@@ -311,7 +312,9 @@ MACHINE_NAMES_ZH = {
   "Shredder": "破碎机",
   "Compactor": "压实机",
   "AnaerobicDigester": "厌氧消化器",
-  "AirSeparator": "空气分离器"
+  "AirSeparator": "空气分离器",
+  "SmokeStack": "烟囱",
+  "SmokeStackLarge": "大型烟囱"
 }
 
 def product_name(product_id: str, fallback: str) -> str:

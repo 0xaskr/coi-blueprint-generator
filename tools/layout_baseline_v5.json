@@ -1,0 +1,14 @@
+{
+  "steam_build": "27648622",
+  "iterations": 30000,
+  "conditions_sha256": "933ea7499c58bf779fcaf81efdba4f02f6cea06c06817f7fb9697c520f94e2a6",
+  "player_sha256": "c8f853eff58e295880e0ae87cffc3bbbb7bd2564f8a6ce7244b222f57337171b",
+  "cases_sha256": "773bbe42539ccc1382b05c82297dc35dedc8a84c500ea9df673799b3c3cc495e",
+  "changes_from_v4": {
+    "sand": {"xy": [16, 31]},
+    "glass": {"xy": [13, 30]},
+    "542.15": {"xy": [61, 12]},
+    "542.16": {"xy": [61, 12]},
+    "425.1": {"xy": [97, 12]}
+  }
+}

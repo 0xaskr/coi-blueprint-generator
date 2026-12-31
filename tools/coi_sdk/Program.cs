@@ -7,19 +7,24 @@ using System.Text.RegularExpressions;
 using BpForge.Game;
 using Mafi;
 using Mafi.Core;
+using Mafi.Core.Buildings.Storages;
 using Mafi.Core.Entities;
 using Mafi.Core.Entities.Static.Layout;
 using Mafi.Core.Entities.Blueprints;
 using Mafi.Core.Terrain;
 using Mafi.Core.Terrain.Surfaces;
 using Mafi.Core.Factory.Machines;
+using Mafi.Core.Factory.Lifts;
 using Mafi.Core.Factory.Transports;
+using Mafi.Core.Factory.Zippers;
+using Mafi.Core.Ports.Io;
+using Mafi.Core.Products;
 using Mafi.Core.Prototypes;
 using Mafi.Core.Research;
 
-internal static class Program
+internal static partial class Program
 {
-    private sealed record Options(string Managed, string Install, string Manifest, string ValTest, string Output, string? ValidateInput, string? ValidateOutput);
+    private sealed record Options(string Managed, string Install, string Manifest, string ValTest, string Output, string? ValidateInput, string? ValidateOutput, bool Catalog, string? IncludeSeries);
     private sealed record LoadedVersions(string? Game, int? Save, int? Library, List<string> Gaps);
 
     private sealed class ValidationResult(string key)
@@ -91,6 +96,8 @@ internal static class Program
                 db,
                 new TileSurfaceDecalsSlimIdManager(db),
                 new TileSurfacesSlimIdManager(db));
+            if (options.Catalog)
+                return Catalog(context, versions, ReadSteamBuild(options.Manifest), options.ValidateInput, options.ValidateOutput!, options.IncludeSeries);
             return ValidateGenerated(context, versions, options.ValidateInput, options.ValidateOutput!);
         }
 
@@ -119,15 +126,66 @@ internal static class Program
         {
             schema = 1,
             game_version = versions.Game,
+            game_display_version = GameVersion.FULL_DISPLAY_VALUE.ToString(),
             steam_build = manifestBuild,
+            exported_at = DateTimeOffset.UtcNow,
             save_version = versions.Save,
             library_version = versions.Library,
+            products = db.All<ProductProto>()
+                .OrderBy(p => p.Id.Value, StringComparer.Ordinal)
+                .ToDictionary(p => p.Id.Value, p => new
+                {
+                    type = p.Type.ToString(),
+                    is_recyclable = p.IsRecyclable
+                }, StringComparer.Ordinal),
             machines = db.All<MachineProto>()
                 .OrderBy(p => p.Id.Value, StringComparer.Ordinal)
                 .ToDictionary(p => p.Id.Value, ExportMachine, StringComparer.Ordinal),
+            // 整图压缩也保留没有生产配方的设备。例如研究室与车辆厂。
+            static_layouts = db.All<LayoutEntityProto>()
+                .Where(p => p.Layout.Ports.Length > 0)
+                .OrderBy(p => p.Id.Value, StringComparer.Ordinal)
+                .ToDictionary(p => p.Id.Value, CompressionLayout, StringComparer.Ordinal),
+            storages = db.All<StorageProto>()
+                .OrderBy(p => p.Id.Value, StringComparer.Ordinal)
+                .ToDictionary(p => p.Id.Value, p => new
+                {
+                    rotations = ExportGeometry(p),
+                    products = p.StorableProducts.Select(product => product.Id.Value).OrderBy(id => id, StringComparer.Ordinal).ToArray()
+                }, StringComparer.Ordinal),
+            lifts = db.All<LiftProto>()
+                .OrderBy(p => p.Id.Value, StringComparer.Ordinal)
+                .ToDictionary(p => p.Id.Value, p => new
+                {
+                    rotations = ExportGeometry(p),
+                    capacity = p.MaxThroughputPerStep.Value.ToDouble() * SimStep.STEPS_PER_SECOND * 60
+                }, StringComparer.Ordinal),
+            balancers = db.All<ZipperProto>()
+                .OrderBy(p => p.Id.Value, StringComparer.Ordinal)
+                .ToDictionary(p => p.Id.Value, p => new { rotations = ExportGeometry(p) }, StringComparer.Ordinal),
+            mini_zips = db.All<MiniZipperProto>()
+                .OrderBy(p => p.Id.Value, StringComparer.Ordinal)
+                .ToDictionary(MiniZipShape, p => new
+                {
+                    id = p.Id.Value,
+                    rotations = ExportGeometry(p)
+                }, StringComparer.Ordinal),
+            max_port_per_60 = checked(IoPort.MAX_TRANSFER_PER_TICK.Value * SimStep.STEPS_PER_SECOND * 60),
             transports = db.All<TransportProto>()
                 .OrderBy(p => p.Id.Value, StringComparer.Ordinal)
                 .ToDictionary(p => p.Id.Value, p => p.ThroughputPer60.Value, StringComparer.Ordinal),
+            transport_geometry = db.All<TransportProto>()
+                .OrderBy(p => p.Id.Value, StringComparer.Ordinal)
+                .ToDictionary(p => p.Id.Value, p => new
+                {
+                    shape = p.PortsShape.Id.Value,
+                    can_go_up_down = p.CanGoUpDown,
+                    z_step_length = p.ZStepLength.Value,
+                    needs_pillars = p.NeedsPillars,
+                    needs_pillars_at_ground = p.NeedsPillarsAtGround,
+                    max_pillar_support_radius = p.MaxPillarSupportRadius.Value,
+                    max_pillar_height = TransportPillarProto.MAX_PILLAR_HEIGHT.Value
+                }, StringComparer.Ordinal),
             research = db.All<ResearchNodeProto>()
                 .OrderBy(p => p.Id.Value, StringComparer.Ordinal)
                 .Select(p => ExportResearch(p, gaps))
@@ -148,10 +206,21 @@ internal static class Program
             },
             evidence = new
             {
-                version = "Mafi.GameVersion.FULL_VERSION, Mafi.SaveVersion.CURRENT_SAVE_VERSION, and BlueprintsLibrary.LATEST_VERSION read from the loaded public assemblies",
+                version = "Mafi.GameVersion.FULL_VERSION, Mafi.GameVersion.FULL_DISPLAY_VALUE, Mafi.SaveVersion.CURRENT_SAVE_VERSION, and BlueprintsLibrary.LATEST_VERSION read from the loaded public assemblies",
                 steam_build = "appmanifest_1594320.acf buildid",
+                products = "ProtosDb.All<ProductProto>, ProductProto.Type and IsRecyclable",
                 machines = "ProtosDb.All<MachineProto>, MachineRecipeBinding, and LayoutEntityProto public members",
+                mini_zips = "ProtosDb.All<MiniZipperProto>, Layout.Ports and Layout.GetOccupiedTilesRelative. Shape keys omit IoPortShape_.",
+                transport_only = "IoPortTemplate.Spec.CanOnlyConnectToTransports",
+                max_port_per_60 = "IoPort.MAX_TRANSFER_PER_TICK.Value * SimStep.STEPS_PER_SECOND * 60. Upper bound per port, independent of transport tier.",
+                cycle = "MachineRecipeBinding.Duration.Seconds, RecipeProto.AllInputs/AllOutputs quantities times Multiplier, MachineProto.GetPowerRequired in kW. Zero output means quantity determined at runtime.",
+                lifts = "LiftProto.Layout.Ports and MaxThroughputPerStep * SimStep.STEPS_PER_SECOND * 60",
+                balancers = "ZipperProto.Layout.Ports and Layout.GetOccupiedTilesRelative",
                 transports = "ProtosDb.All<TransportProto>.ThroughputPer60",
+                storages = "StorageProto.StorableProducts and LayoutEntityProto port geometry",
+                transport_geometry = "TransportProto.CanGoUpDown, ZStepLength, NeedsPillars, NeedsPillarsAtGround, MaxPillarSupportRadius and TransportPillarProto.MAX_PILLAR_HEIGHT",
+                static_layouts = "Layout.GetOccupiedTilesRelative at origin. Horizontal runs [left,right,y,from,size], pose bounds indexed by 4*reflection+rotation. Port order is Layout.Ports.",
+                top_z_exclusive = "Maximum RelativeFrom + VerticalSizeRaw over nonempty tiles in Layout.GetOccupiedTilesRelative",
                 research = "ResearchNodeProto parents, initial flags, and IProtoUnlock.UnlockedProtos"
             },
             gaps = gaps.Distinct(StringComparer.Ordinal).ToArray()
@@ -159,8 +228,17 @@ internal static class Program
 
         WriteNewJson(options.Output, document);
         Console.WriteLine($"已导出 {options.Output}");
-        Console.WriteLine($"machines={document.machines.Count} transports={document.transports.Count} research={document.research.Length} build={manifestBuild}");
+        Console.WriteLine($"machines={document.machines.Count} mini_zips={document.mini_zips.Count} transports={document.transports.Count} research={document.research.Length} build={manifestBuild}");
         return 0;
+    }
+
+    private static string MiniZipShape(MiniZipperProto proto)
+    {
+        const string prefix = "IoPortShape_";
+        var shape = proto.Layout.Ports.Select(p => p.Shape.Id.Value).Distinct().Single();
+        if (!shape.StartsWith(prefix, StringComparison.Ordinal) || shape.Length == prefix.Length)
+            throw new InvalidDataException($"无法规范化 MiniZip 端口形状 {shape}");
+        return shape[prefix.Length..];
     }
 
     private static object ExportMachine(MachineProto machine)
@@ -180,13 +258,23 @@ internal static class Program
             recipes[binding.Recipe.Id.Value] = new
             {
                 inputs = inputs.ToDictionary(p => p.Key, p => (object)p.Value.ToArray(), StringComparer.Ordinal),
-                outputs = outputs.ToDictionary(p => p.Key, p => (object)p.Value.ToArray(), StringComparer.Ordinal)
+                outputs = outputs.ToDictionary(p => p.Key, p => (object)p.Value.ToArray(), StringComparer.Ordinal),
+                cycle = new
+                {
+                    seconds = binding.Duration.Seconds.ToDouble(),
+                    inputs = allInputs.GroupBy(i => i.Product.Id.Value)
+                        .ToDictionary(g => g.Key, g => g.Sum(i => i.Quantity.Value) * binding.Multiplier),
+                    outputs = allOutputs.GroupBy(i => i.Product.Id.Value)
+                        .ToDictionary(g => g.Key, g => g.Sum(i => i.Quantity.Value) * binding.Multiplier),
+                    power_kw = (double)machine.GetPowerRequired(binding.Recipe).Value / Electricity.OneKw.Value
+                }
             };
         }
 
         return new
         {
             rotations = ExportGeometry(machine),
+            reflections = machine.CannotBeReflected ? Array.Empty<object>() : ExportGeometry(machine, true),
             recipes
         };
     }
@@ -204,15 +292,56 @@ internal static class Program
         }
     }
 
-    private static object[] ExportGeometry(LayoutEntityProto proto)
+    private static object CompressionLayout(LayoutEntityProto proto)
+    {
+        // 高架下的空洞不能由柱高恢复。只存一次原始区间和八种姿态的锚点。
+        var poses = Enumerable.Range(0, 8).Select(i =>
+            new TileTransform(new Tile3i(0, 0, 0), new Rotation90(i % 4), i >= 4)).ToArray();
+        var tiles = poses.Select(tr => proto.Layout.GetOccupiedTilesRelative(tr)
+            .Where(t => t.VerticalSizeRaw > 0).ToArray()).ToArray();
+        var runs = new List<int[]>();
+        foreach (var group in tiles[0].GroupBy(t => (t.RelativeY, t.RelativeFrom, t.VerticalSizeRaw)))
+        {
+            int[]? last = null;
+            foreach (var t in group.OrderBy(t => t.RelativeX))
+            {
+                if (last != null && last[1] + 1 == t.RelativeX)
+                    last[1]++;
+                else
+                    runs.Add(last = [t.RelativeX, t.RelativeX, t.RelativeY, t.RelativeFrom, t.VerticalSizeRaw]);
+            }
+        }
+        return new
+        {
+            runs,
+            origins = tiles.Select(ts => new int[] { ts.Min(t => t.RelativeX), ts.Min(t => t.RelativeY) }).ToArray(),
+            ports = proto.Layout.Ports.Select(port =>
+            {
+                var p = port.GetPosition(proto.Layout, poses[0]);
+                var d = port.GetDirection(poses[0]).DirectionVector;
+                return new { x = p.X, y = p.Y, z = p.Z, dx = d.X, dy = d.Y,
+                             shape = port.Shape.Id.Value, dir = port.Spec.Type.ToString() };
+            }).ToArray()
+        };
+    }
+
+    private static object[] ExportGeometry(LayoutEntityProto proto, bool reflected = false)
     {
         var result = new object[4];
         for (var rotation = 0; rotation < 4; rotation++)
         {
-            var transform = new TileTransform(new Tile3i(0, 0, 0), new Rotation90(rotation), false);
+            var transform = new TileTransform(new Tile3i(0, 0, 0), new Rotation90(rotation), reflected);
             var tiles = proto.Layout.GetOccupiedTilesRelative(transform)
                 .Where(tile => tile.VerticalSizeRaw > 0)
                 .ToArray();
+            int left = tiles.Min(tile => tile.RelativeX), top = tiles.Max(tile => tile.RelativeY);
+            int width = tiles.Max(tile => tile.RelativeX) - left + 1;
+            var heights = new int[width * (top - tiles.Min(tile => tile.RelativeY) + 1)];
+            foreach (var tile in tiles)
+            {
+                int index = (top - tile.RelativeY) * width + tile.RelativeX - left;
+                heights[index] = Math.Max(heights[index], tile.RelativeFrom + tile.VerticalSizeRaw);
+            }
             result[rotation] = new
             {
                 rot = rotation,
@@ -220,6 +349,8 @@ internal static class Program
                 r = tiles.Max(tile => tile.RelativeX),
                 b = tiles.Min(tile => tile.RelativeY),
                 t = tiles.Max(tile => tile.RelativeY),
+                top_z_exclusive = tiles.Max(tile => tile.RelativeFrom + tile.VerticalSizeRaw),
+                column_heights = heights,
                 cells = tiles.Where(tile => tile.RelativeFrom == 0)
                     .Select(tile => new[] { tile.RelativeX, tile.RelativeY })
                     .ToArray(),
@@ -232,6 +363,7 @@ internal static class Program
                         name = port.Name.ToString(),
                         dir = port.Spec.Type.ToString(),
                         shape = port.Shape.Id.Value,
+                        transport_only = port.Spec.CanOnlyConnectToTransports,
                         x = position.X,
                         y = position.Y,
                         z = position.Z,
@@ -384,12 +516,15 @@ internal static class Program
             warnings.Add($"{label} 未取得配方 ID");
         }
 
+        var stored = item.GetString("StorageStoredProduct");
         return new
         {
             id = proto.Id.Value,
+            storedProduct = stored.HasValue ? stored.Value : null,
             originalId = item.OriginalEntityId?.Value,
             transform = transform.HasValue ? ExportTransform(transform.Value) : null,
             recipes,
+            pillars = item.Pillars?.ToArray().Select(pt => new { x = pt.X, y = pt.Y }).ToArray(),
             transport = trajectory.HasValue ? ExportTrajectory(trajectory.Value) : null
         };
     }
@@ -405,6 +540,17 @@ internal static class Program
 
     private static object ExportTrajectory(TransportTrajectory trajectory) => new
     {
+        // 按原版默认参数重建曲线。支承、相交和原型是否允许升降还需分别核对。
+        pivotsAccepted = TransportTrajectory.TryCreateFromPivots(trajectory.TransportProto, trajectory.Pivots,
+            trajectory.StartDirection, trajectory.EndDirection, out _, out _),
+        supportTiles = trajectory.TilesSupportInfo.ToArray().Select(tile => new
+        {
+            x = tile.Position.X,
+            y = tile.Position.Y,
+            z = tile.Position.Z,
+            occupiedTileIndex = tile.OccupiedTileIndex,
+            attachment = tile.PillarAttachmentType.ToString()
+        }).ToArray(),
         pivots = trajectory.Pivots.ToArray().Select(pivot => new { x = pivot.X, y = pivot.Y, z = pivot.Z }).ToArray(),
         startDirection = new { x = trajectory.StartDirection.X, y = trajectory.StartDirection.Y, z = trajectory.StartDirection.Z },
         endDirection = new { x = trajectory.EndDirection.X, y = trajectory.EndDirection.Y, z = trajectory.EndDirection.Z },
@@ -417,7 +563,7 @@ internal static class Program
         }).ToArray()
     };
 
-    private static void WriteNewJson<T>(string path, T value)
+    private static void WriteNewJson<T>(string path, T value, bool indent = true)
     {
         var outputPath = Path.GetFullPath(path);
         var parent = Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
@@ -426,7 +572,7 @@ internal static class Program
         try
         {
             using (temporary)
-                JsonSerializer.Serialize(temporary, value, new JsonSerializerOptions { WriteIndented = true });
+                JsonSerializer.Serialize(temporary, value, new JsonSerializerOptions { WriteIndented = indent });
             File.Move(temporaryPath, outputPath, overwrite: false);
         }
         catch
@@ -483,6 +629,8 @@ internal static class Program
     private static Options ParseOptions(string[] args)
     {
         string? managed = null, install = null, manifest = null, valTest = null, output = null, validateInput = null, validateOutput = null;
+        var catalog = false;
+        string? includeSeries = null;
         for (var i = 0; i < args.Length; i++)
         {
             var key = args[i];
@@ -496,7 +644,13 @@ internal static class Program
                 case "--manifest": manifest = value; break;
                 case "--valtest": valTest = value; break;
                 case "--output": output = value; break;
-                case "--validate": validateInput = value; break;
+                case "--include-series": includeSeries = value; break;
+                case "--catalog":
+                case "--validate":
+                    if (validateInput is not null) throw new ArgumentException("只能指定一种蓝图输入");
+                    catalog = key == "--catalog";
+                    validateInput = value;
+                    break;
                 case "--validate-output": validateOutput = value; break;
                 default: throw new ArgumentException($"未知参数: {key}");
             }
@@ -504,9 +658,11 @@ internal static class Program
         if (managed is null || install is null || manifest is null || valTest is null || output is null)
             throw new ArgumentException("必须提供 --managed --install --manifest --valtest --output");
         if ((validateInput is null) != (validateOutput is null))
-            throw new ArgumentException("--validate 和 --validate-output 必须同时提供");
-        return new Options(managed, install, manifest, valTest, output, validateInput, validateOutput);
+            throw new ArgumentException("--validate 或 --catalog 需要配合 --validate-output");
+        if (includeSeries is not null && (!catalog || !Regex.IsMatch(includeSeries, @"^[0-9]+\.[0-9]+\.[0-9]+$")))
+            throw new ArgumentException("--include-series 仅用于 --catalog，需指定三段版本号");
+        return new Options(managed, install, manifest, valTest, output, validateInput, validateOutput, catalog, includeSeries);
     }
 
-    private static void PrintHelp() => Console.WriteLine("用法: CoI.Sdk --managed DIR --install DIR --manifest FILE --valtest DLL --output FILE [--validate JSON --validate-output JSON]");
+    private static void PrintHelp() => Console.WriteLine("用法: CoI.Sdk --managed DIR --install DIR --manifest FILE --valtest DLL --output FILE [(--validate|--catalog) JSON --validate-output JSON] [--include-series 0.8.8]");
 }

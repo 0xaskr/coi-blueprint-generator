@@ -211,6 +211,33 @@ class ProductionTests(unittest.TestCase):
         self.assertNotIn("press", {row["recipe_id"] for row in result["recipe_runs"]})
         self.assertNotIn("shred", {row["recipe_id"] for row in result["recipe_runs"]})
 
+    def test_duplicate_recipe_cannot_overwrite_another_machine(self):
+        request = shared_request(["base"])
+        request["rules"]["recipes"][1]["id"] = "make_a"
+        with self.assertRaisesRegex(ValueError, "配方 ID 重复"):
+            plan_from_dict(request)
+
+    def test_co_product_does_not_hide_a_locked_target_or_an_unavailable_recipe(self):
+        request = {
+            "targets": {"A": 1, "B": 2},
+            "rules": {
+                "machines": [{"id": "m"}],
+                "recipes": [
+                    {"id": "together", "machine": "m", "outputs": {"A": 1, "B": 2}},
+                    {"id": "separate", "machine": "m", "outputs": {"B": 4}},
+                ],
+            },
+            "locked_recipes": {"B": "separate"},
+        }
+        plan = plan_from_dict(request)
+        self.assertTrue(plan["feasible"])
+        self.assertEqual({row["recipe_id"] for row in plan["recipe_runs"]}, {"separate", "together"})
+        self.assertEqual(plan["net_outputs"], {"A": 1, "B": 4})
+        request["disabled_recipes"] = ["separate"]
+        plan = plan_from_dict(request)
+        self.assertFalse(plan["feasible"])
+        self.assertEqual(plan["shortfalls"], {"B": 2})
+
     def test_locked_recipe_and_machine_tier_change_plan(self):
         request = shared_request(["base", "advanced"])
         request["rules"]["machines"][0]["tier"] = 1

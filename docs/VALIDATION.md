@@ -22,39 +22,68 @@ python3 -m coi_blueprint validate examples/minimal_blueprint.json
 python3 -m coi_blueprint.server
 ```
 
-打开默认首页复核合成用例。HTTP 回归覆盖静态资源、文件访问范围、`/health`、`/catalog`、`/plan`、`/generate` 和 `/validate`，包括畸形输入和非轴向线路。
+打开[根路径](http://127.0.0.1:8765/)复核合成用例。HTTP 回归覆盖静态资源、文件访问范围、`/health`、`/catalog`、`/plan`、`/generate`、`/validate` 和 `/repack`，包括畸形输入和非轴向线路。
+
+### 紧凑布局与独立校验
+
+```sh
+python3 -m unittest tests.test_exact tests.test_native_layout tests.test_geometry tests.test_junctions tests.test_packing_search -v
+python3 -m unittest tests.test_game_data tests.test_production -v
+```
+
+- 使用合成原型检查相向端口、单格转弯、旋转、端口竞争、线路交叉和外接首格阻塞。删除连接或篡改流量、运输原型、旋转或路径后，编码器应拒绝输出。
+- 固定设备和物料连接后，小型网络按面积枚举矩形，用位图回溯检查摆放和路径。检查搜索预算耗尽时能保留已有候选，不能把未搜索完的结果标为已证明。并联设备增加后应按配方功率重算严格预算。
+- 检查同名配方按机器区分、配方锁定、原版倍率后的产消量、动态产量排除、零功率和无快照回退。传入的规则与快照中的周期、数量或功率冲突时应报错。
 
 ## 可选本地规则包集成
 
-准备 [README 的本地规则包](../README.md)。有匹配的 `prototypes.json` 时执行下列正例，文件留在被 git 忽略的本地目录。
+准备 [README 的本地规则包](../README.md)。有匹配的 `prototypes.json` 时，在 WSL 执行下列正例，文件留在被 git 忽略的本地目录。工作台默认不传 `rectangle`，由布局器求出所需尺寸。
 
 ```sh
 coi_data_dir=local-data/coi/0.8.9.0
+python3 -m coi_blueprint generate /dev/stdin --data-dir "$coi_data_dir" -o "$coi_data_dir/bread-result.json" <<'JSON'
+{
+  "targets": {"Product_Bread": 24},
+  "external_supply": {"Product_Wheat": 16},
+  "layout_iterations": 3000
+}
+JSON
 python3 -m coi_blueprint generate /dev/stdin --data-dir "$coi_data_dir" -o "$coi_data_dir/cement-result.json" <<'JSON'
 {
   "targets": {"Product_Cement": 3},
-  "external_supply": {"Product_Limestone": 9, "Product_Coal": 1.5},
-  "rectangle": {"width": 64, "length": 16, "height": 1}
+  "external_supply": {"Product_Limestone": 9, "Product_Coal": 1.5}
 }
 JSON
 python3 -m coi_blueprint generate /dev/stdin --data-dir "$coi_data_dir" -o "$coi_data_dir/hydrogen-result.json" <<'JSON'
 {
   "targets": {"Product_Hydrogen": 1},
-  "locked_recipes": {"Product_Hydrogen": "WaterElectrolysis@ElectrolyzerT2"},
-  "rectangle": {"width": 64, "length": 16, "height": 1}
+  "locked_recipes": {"Product_Hydrogen": "WaterElectrolysis@ElectrolyzerT2"}
 }
 JSON
 python3 -c 'import json, sys; json.dump(json.load(sys.stdin)["blueprint"], sys.stdout)' \
-  < "$coi_data_dir/hydrogen-result.json" | python3 -m coi_blueprint validate /dev/stdin
+  < "$coi_data_dir/bread-result.json" | python3 -m coi_blueprint validate /dev/stdin
 ```
 
-水泥例应含一台回转窑，制氢例应含 `LandWaterPump`、`ElectrolyzerT2` 和一条内部供水线路。
-两例应返回 `report.valid: true` 和 `B` 开头的蓝图码。仅有社区包时仍可规划和预览，
+在 0.8.9（b640，Steam Build 27648622）的新快照上，面包例应有小麦进料仓、面包及饲料出料仓，水泥例应有煤和石灰石进料仓、水泥出料仓及烟囱，制氢例要缓冲氢和氧。三例均应返回
+`report.valid: true` 和 `B` 开头的蓝图码。仅有社区包时仍可规划和预览，
 `blueprint_code` 应为空并提示缺少快照。
 
-- 水泥例改用 1 × 1 × 1 地块，应报告占格越界并阻止编码。CLI 在顶层几何报告无效时返回非零。
+历史对照可在请求中显式指定 `{"preferences": {"buffer_io": false}}`，下表保留旧生产区边界。
+
+| 用例 | 设备及内部连接 | 物料账与 XY 包围盒 |
+| --- | --- | --- |
+| 面包 | 地下水泵、食品磨坊、烘焙单元，内部供水 8/min、面粉 16/min | 净产面包 24/min、动物饲料 2/min，21 × 6，共 126 格 |
+| 水泥 | 一台回转窑，无内部线路 | 净产水泥 3/min，14 × 4，共 56 格 |
+| 制氢 | 地下水泵与二级电解槽相邻直连 | 净产氢气 1/min、氧气 2/min，12 × 6，共 72 格。运行功率合计 4520 kW |
+
+验证 `footprint` 时，以设备格框（含仓库和烟囱）和内部线路的全部格子求最小轴对齐包围盒，不计外接虚线。
+在满足目标和约束的方案中先比较 `X × Y`，同面积时依次比较 `abs(X - Y)` 和线路总长。
+`blueprint.metadata.search` 提供搜索方法、已用预算和可行候选数。输入的 `layout_iterations` 是每种连接方案的主搜索预算，另按十分之一安排对向拼接。拼接使用一次整图寻路或 64 个位图分支作为一个计量单位。界面显示 `total_iterations` 和 `total_feasible`，汇总实际搜索的所有连接方案。
+`area_proven` 仅证明给定生产网络和当前几何规则下的最小面积，不能据此推断配方组合、线路总长或全游戏最优。
+
+- CLI 仍接受显式 `rectangle` 作为尺寸上限。水泥例传入 `"rectangle": [1, 1, 1]` 后应报告占格越界并阻止编码。CLI 在顶层几何报告无效时返回非零。
 - 制氢例改为目标 `Product_Gravel=1`，锁定 `Product_Gravel` 为 `RockCrushing@Crusher`，外供 `Product_Rock=1`。该配方的原型入口在 `z=2`，单层布局应提示超出当前几何支持范围，且不生成代码。
-- 在 `/?data=coi` 检查中文目录、预览、外接虚线和调试 JSON。数据目录缺失时先显示加载错误，恢复配置后在同一模式重试。默认首页始终可运行合成用例。
+- Windows 打开[本地 COI 工作台](http://127.0.0.1:8765/?data=coi)，检查面包例、中文目录、XY 包围盒、外接虚线和复制蓝图码。数据目录缺失时先显示加载错误，恢复配置后在同一模式重试。根路径始终可运行合成用例。
 - 科技面板分别选探索、仅初始和指定节点，检查请求中进度字段缺省、空数组和节点列表。搜索并取消必要前置时检查受影响后继。设备阶段上限独立过滤，显式零预算与零外供参与计算。
 - 可选本地图标通过 `/icons/products/...` 和 `/icons/machines/...` 读取。未知文件和路径穿越返回 404，缺失图标回退到内置图形。
 
@@ -67,15 +96,22 @@ bash tools/run_coi_sdk.sh
 ```
 
 默认写入 `local-data/coi/0.8.9.0/prototypes.json`。同名文件存在时校对游戏版本和 Steam Build，
-保留已有输出。可用 `--output` 指定新的本地路径。原型快照、游戏 DLL 和加载器均留本地。
+保留已有输出。刷新旧快照时，用 `--output` 导到新的本地路径，复核版本、机器配方绑定中的
+`cycle`、产品类型和已知样例后，备份旧文件再切换。仅校对版本不会为旧快照补写新字段。
+原型快照、游戏 DLL 和加载器均留本地。
 
-准备同构建的原型快照后，可显式启用水泥与制氢的离线读回回归。默认 Python 回归无需本机数据或 SDK。
+准备同构建的原型快照后，可显式启用[原版离线读回](../tests/test_offline_roundtrip.py)。默认 Python 回归无需本机数据或 SDK。
 
 ```sh
 COI_SDK_INTEGRATION=1 python3 -m unittest tests.test_offline_roundtrip -v
 ```
 
-测试在临时目录保存输入与报告，通过原版 DLL 检查文本解析、版本、设备、配方和管道轨迹。端口由读回的设备锚点和原型快照独立还原，容量按读回的运输原型在快照中核对。如需验证实际导入、放置、通料和产量，可另行在游戏中复验，本轮验收无需进游戏。
+前七例预期面积分别为单窑水泥 56 格、制氢 72 格、三台旋转回转窑 168 格、制氢供窑 144 格、
+面包 126 格、木材制蒸汽 78 格和机制砂 496 格。机制砂使用 4 台大破碎机、2 个三通，检查 144 和 96/min 两段干线流量、3 条直连及 2 段运输。第八例选中原版镜像单窑，要求 56 格且读回反射标志和端口一致。存在并行搜索器时另测机制砂的 4 条直连和 1 段运输，面积不变。三窑例显式限定 12 × 16，检查同型号设备按不同锚点正确还原。
+
+测试在临时目录保存输入与报告，通过原版 DLL 解析蓝图版本、设备、配方和运输轨迹。
+用读回的锚点、旋转、镜像和原型快照独立还原端口，核对线路起止方向、折点、逐格占用及运输原型对应的额定容量。
+最后从读回的设备格框和运输格重算包围盒。游戏内放置、通料和产量须另行实测。
 
 验证其他自建蓝图时，可传入用例名到蓝图码的 JSON 映射，并指定尚不存在的输出路径。
 
@@ -84,6 +120,149 @@ bash tools/run_coi_sdk.sh \
   --validate local-data/coi/0.8.9.0/sdk-codes.json \
   --validate-output local-data/coi/0.8.9.0/sdk-report.json
 ```
+
+### 整厂缓冲、跨层运输和支柱
+
+生成新的 `prototypes.json` 时，核对 `storages` 的可储物料和原版端口。检查 `transport_geometry` 中的垂直升降标志、坡段长度、支柱半径与限高。旧快照只走平地。自动地块、主预算至少 3,000 次时启用跨层搜索。指定单层地块时不抬高运输。
+
+```sh
+python3 -m unittest tests.test_prototypes tests.test_buffers tests.test_layer_search tests.test_elevated_code -v
+COI_LOCAL_INTEGRATION=1 python3 -m unittest tests.test_buffers tests.test_layer_search -v
+COI_SDK_INTEGRATION=1 python3 -m unittest tests.test_elevated_code tests.test_offline_roundtrip -v
+```
+
+受控的十字交叉案例不含生产配方名或分流器。在 5×5 内只允许有升降证据的管道跨带，压回地面后应报冲突。长管必须在支承半径内提供中间柱。实测用例核对 48、96 和 72 钢/min 的设备、投入、净输出和面积。SDK 另核对原版管道的三维主点、首尾方向、逐格占用及支柱。工作台切换地面和架高层，确认升降点和需要抬高外接的端口可辨识。
+
+受控走廊逐层阻塞至 Z=5，再阻塞全部可用层时必须失败。原版读回检查平带与散货带在 Z=2、Z=5 的坡段主点、净空和支撑范围，并逐仓比对物料。设置 `COI_LAYOUT_ARCHIVE` 为含 `codes.json` 和对应 `*.out.json` 的本机目录，可重新编码并从原版读回结果复算整个 XY 包围盒。
+
+### 共仓整厂回归
+
+先按[构建步骤](../README.md)编译搜索器并从对应游戏安装导出含 `storages`、`lifts` 和 `balancers` 的快照。输出目录应为新路径。以下命令依次运行离线单测、重算带仓整厂、用已配置的原版 SDK 复核游戏码。
+
+```sh
+python3 -m unittest tests.test_buffers tests.test_lifts tests.test_compare_layouts -v
+COI_DENSE_WORKERS=4 python3 tools/compare_layouts.py --regression --baseline buffered --jobs 3 --output local-data/benchmark/new-buffered
+COI_SDK_INTEGRATION=1 COI_LAYOUT_ARCHIVE="$PWD/local-data/benchmark/new-buffered" python3 -m unittest tests.test_offline_roundtrip.OfflineRoundtripTests.test_archived_blueprints -v
+```
+
+[带仓基线](../tools/layout_baseline_buffered.json)冻结外供、配方、等级、目标和原整厂测量值。此组三例的每种物料都能由一座仓满足。逐仓汇总流量，同一仓有多个外口时只计一次。核对烟囱数量、废气连接、实际 XY 和边长差。升降机须逐台匹配锚点、设备旋转和物理口，等高带需从首格到末格核查支撑。离线读回无法验证持续运转。
+
+### 固定第五轮结果的 29 项生产区回归
+
+先按[构建步骤](../README.md)生成与系统匹配的并行搜索器，并重新导出带 `reflections` 和 `transport_geometry` 的快照。可执行 `python3 -m unittest tests.test_dense tests.test_supply tests.test_branch_packing -v` 验证并发可重复、非法输入、镜像、通道分流和退化保护。无二进制时跳过两个原生搜索器测试。以下命令以工况和子树两级并行为例。
+
+```sh
+COI_DENSE_WORKERS=2 python3 tools/compare_layouts.py --regression --baseline v5 --jobs 6 --output local-data/regression-1
+bash tools/run_coi_sdk.sh --validate "$PWD/local-data/regression-1/codes.json" --validate-output "$PWD/local-data/regression-1/readback.json"
+```
+
+[第五轮差异](../tools/layout_baseline_v5.json)逐级继承[第四轮差异](../tools/layout_baseline_v4.json)和[第三轮基线](../tools/layout_baseline_v3.json)，核验完整摘要并绑定 Steam 构建、请求摘要、净产出和 30,000 档搜索。原 26 项有效布局须继续出码，面积不得增大，同面积的长宽差不得增大。原 3 项无有效码的工况仍核对物料账，不以预览面积计分。台数变化单列。玩家对照另要求型号、数量和各配方的机器分配一致。原先配平的方案须保持配平。`--baseline original` 可复核[初版记录](../tools/layout_baseline.json)。逐项完成即写入本地，最后生成 `regression.json` 和 `codes.json`。可在命令行追加工况名复现子集。省略 `--baseline` 时兼容旧命令，仍使用第三轮。设置 `COI_LAYOUT_REGRESSION=1` 的长测试对照第五轮。历史工况固定关闭整厂缓冲，保持原玩家对照边界。
+
+### 官网样本对照
+
+在 Build 27648622 快照上执行以下命令。`--output` 指向尚不存在的目录。第二条复用上述可选 SDK 环境。
+
+```sh
+python3 tools/compare_layouts.py --output local-data/comparison-1
+bash tools/run_coi_sdk.sh --validate "$PWD/local-data/comparison-1/codes.json" --validate-output "$PWD/local-data/comparison-1/readback.json"
+```
+
+脚本仅用数值复现独立生成。玩家原图的面积取自[调研记录](P0.md)中的本机测量。严格检查外部物料、含副产物的净输出、锁定配方、机器型号与数量、校验及出码。未配平项须单列，不参与胜负。基础组默认打印 13 行，两个面包工况来自同一张原图，两个铁厂共用一个生成结果。`--iterations` 调整搜索预算，`--jobs` 控制并行度。游戏版本改变后需重新读回原图和测量边界。
+
+复杂组可先用 `COI_LOCAL_INTEGRATION=1 python3 -m unittest tests.test_compare_layouts -v` 核对全部物料账，再用 `python3 tools/compare_layouts.py --complex` 跑 17 个布局。可传入 `--complex 1119.1 542.13` 只测指定子图。对比时保留未出码与额外设备的数量。
+
+## 官网 0.8.9 公开修订对照
+
+先按上节准备 SDK、本机原版和搜索器。抓取器是唯一需要网站的步骤，默认续传到 Git 忽略区。已有快照用 `--offline` 按缓存的站点地图和修订表重建清单。新的抓取或独立重跑请换空目录。原版工具拒绝覆盖已有输出。
+
+```sh
+A=local-data/benchmark/official-0.8.9
+python3 tools/fetch_official_blueprints.py --archive "$A"
+bash tools/run_coi_sdk.sh --catalog "$A/revisions.json" --validate-output "$A/catalog.json"
+COI_DENSE_WORKERS=4 python3 tools/official_benchmark.py --archive "$A" --workers 3
+bash tools/run_coi_sdk.sh --catalog "$A/results/codes.json" --validate-output "$A/results/readback.json"
+python3 tools/official_benchmark.py --archive "$A" --report
+python3 tools/official_report.py --archive "$A"
+COI_OFFICIAL_ARCHIVE="$A" python3 -m unittest tests.test_official_benchmark -v
+COI_SDK_INTEGRATION=1 COI_LAYOUT_ARCHIVE="$A/results" python3 -m unittest tests.test_offline_roundtrip.OfflineRoundtripTests.test_archived_blueprints -v
+```
+
+`manifest.json` 记录网站修订、日期、来源和原文摘要。`catalog.json` 保留混合合集的所有子图版本，仅导出同版本的实体、占格和端口。`cases.json` 中一个样本对应一个修订编号和从零开始的子图序号。相同工况按请求摘要复用结果。求解阶段复用 `results` 已有的同请求文件，在新目录重算时可复制原有的 `manifest.json`、`raw` 和 `catalog.json`。首遍无 SDK 读回时不计分。第二遍生成 `results.json`，离线报告为 `index.html`。便携 ZIP 内含纳入测试的原始修订、CSV、请求、报告和已生成的游戏码。原始合集内的旧版本保留原样，不参加比较。
+
+[冻结工况](../tools/official_089.json)只记录原文摘要、人工核对的边界、尺寸及独立请求的结果。全仓、补测运输等级、不可储存物料的原图直管、两道工序四种口径分别汇总。只有两道工序对照核对等台数、等配方和名义净流量后计胜负。两端可能还有其它外接生产设施，不能将局部差值相加推算全厂面积。
+
+### 加入 0.8.8 全系列
+
+保留前述 0.8.9 目录，另建合并归档。全站核验用 `--all-revisions`，不按公告发布日期截断。已有原文时追加 `--offline` 即可只读网站缓存。SDK 逐张匹配当前版本及指定的三段版本号，允许后接一个小写补丁字母。历史图也使用本机 0.8.9 的原型和配方。
+
+```sh
+A=local-data/benchmark/official-0.8.8-0.8.9
+python3 tools/fetch_official_blueprints.py --archive "$A" --all-revisions
+bash tools/run_coi_sdk.sh --catalog "$A/revisions.json" --include-series 0.8.8 --validate-output "$A/catalog.json"
+COI_DENSE_WORKERS=1 python3 tools/official_benchmark.py --archive "$A" --workers 10
+bash tools/run_coi_sdk.sh --catalog "$A/results/codes.json" --validate-output "$A/results/readback.json"
+python3 tools/official_benchmark.py --archive "$A" --report
+python3 tools/official_report.py --archive "$A"
+COI_OFFICIAL_ARCHIVE="$A" python3 -m unittest tests.test_official_benchmark -v
+COI_SDK_INTEGRATION=1 COI_LAYOUT_ARCHIVE="$A/results" python3 -m unittest tests.test_offline_roundtrip.OfflineRoundtripTests.test_archived_blueprints -v
+```
+
+### 单图压缩及上轮整厂重放
+
+合成回归覆盖可拆运输与刚性约束、长通道、不可接纳候选回退、多配方、错误支承和非预期端口连接。仅在本机指定私有归档时，追加用户整图和 37 个旧版独立生成结果。新算法应能在旧布局上复现 7 项改善并保住其余工况。只校验当前独立生成的结果时可使用下一节的 `COI_FACTORY_ARCHIVE`。
+
+```sh
+python3 -m unittest tests.test_repack -v
+R=local-data/benchmark/challenge-v8
+COI_REPACK_ARCHIVE="$R" COI_REPACK_BASELINE=local-data/benchmark/compact-v7 COI_OFFICIAL_ARCHIVE=local-data/benchmark/compact-v8 COI_LOCAL_INTEGRATION=1 python3 -m unittest tests.test_repack -v
+COI_FACTORY_ARCHIVE=local-data/benchmark/compact-v8 python3 -m unittest tests.test_trunks.TrunkTests.test_current_factory_regression -v
+```
+
+单图归档的 `source.json` 和 `challenge.json` 各包含一个名称到游戏码的映射。各自配套 `-catalog.json` 和 `-readback.json`。配置本机 SDK 后，可在临时目录重读这两份码。两者的写入版本均为 363，创建标记为 0.7.7、save 234。`--validate` 的严格版本匹配会返回非零，测试逐项核对诊断，不能忽略其他错误。
+
+```sh
+R=local-data/benchmark/challenge-v8
+D=$(mktemp -d)
+cp "$R/source.json" "$R/challenge.json" "$D/"
+for p in "$D/source" "$D/challenge"; do
+  bash tools/run_coi_sdk.sh --catalog "$p.json" --include-series 0.7.7 --validate-output "$p-catalog.json" || exit 1
+  bash tools/run_coi_sdk.sh --validate "$p.json" --validate-output "$p-readback.json" || test -s "$p-readback.json" || exit 1
+done
+COI_REPACK_ARCHIVE="$D" python3 -m unittest tests.test_repack.RepackTests.test_archived_factory -v
+```
+
+工作台实测请在真实数据页打开“导入压缩”，粘贴游戏码或选择 TXT。核对仓库计入的完整投影、下载内容及返回原图。原版读回核实每个实体的原型、仓内物料、配方、端口与 XY 占格，再按层核实每条运输的全部占格与柱脚支承。输入和下载结果都需在游戏内单独核对外接与吞吐。
+
+### 当前整厂回归
+
+使用上一步的已下载目录，新建一个空的复测目录。只复跑整厂可复用同一版原图的 303 份生产段结果，省略复制结果的 Python 块则会重跑全部工况。原归档的输入、生成码和报告保留。以下命令需要当前快照、已编译的原生搜索器和离线 SDK。
+
+```sh
+A=local-data/benchmark/official-0.8.8-0.8.9
+F=local-data/benchmark/compact-rerun
+mkdir -p "$F/results"
+cp -r "$A/manifest.json" "$A/catalog.json" "$A/raw" "$F/"
+python3 - "$A" "$F" <<'PYTHON'
+import json, pathlib, shutil, sys
+a, f = map(pathlib.Path, sys.argv[1:])
+sections = {c['job'] for s in json.loads((a/'cases.json').read_bytes())['samples'].values()
+            for c in s['cases'] if c['mode'] == 'section'}
+for job in sections:
+    shutil.copyfile(a/'results'/f'{job}.out.json', f/'results'/f'{job}.out.json')
+PYTHON
+COI_DENSE_WORKERS=10 python3 tools/official_benchmark.py --archive "$F" --workers 1
+bash tools/run_coi_sdk.sh --catalog "$F/results/codes.json" --validate-output "$F/results/readback.json"
+python3 tools/official_benchmark.py --archive "$F" --report
+python3 tools/official_report.py --archive "$F"
+COI_LOCAL_INTEGRATION=1 COI_FACTORY_ARCHIVE="$F" COI_OFFICIAL_ARCHIVE="$F" python3 -m unittest tests.test_trunks tests.test_official_benchmark -v
+COI_SDK_INTEGRATION=1 COI_LAYOUT_ARCHIVE="$F/results" python3 -m unittest tests.test_offline_roundtrip.OfflineRoundtripTests.test_archived_blueprints -v
+```
+
+[整厂基线](../tools/layout_baseline_v7.json)固定当前修订的 37 个原工况、请求摘要和尺寸。每项须出码并核对 SDK 投影、生产账、仓储及直管流量，再按面积、长宽差检查退步。额外运输等级、旧直管对照和历史修订不重复计数。原有 `official_088.json` 和 `official_089.json` 的结果仍作为回归下限。
+
+已完成的归档可直接从 `--report` 一步复算。重新求解请在空目录复制 `manifest.json`、`catalog.json` 和 `raw/`，再从 `--workers` 一步开始。用 `--prepare` 仅重建请求、原图尺寸与子图索引。两版生产段和 0.8.9 整厂沿用 30,000 的基础预算。0.8.8 整厂默认 3,000，可用 `--full-iterations` 增加，复算报告时也要传入同值。预算参数不等于内部实际移动次数。
+
+[0.8.8 基线](../tools/official_088.json)按原文摘要和子图序号绑定整厂边界。原图几何和归属摘要、独立请求的尺寸与未计分原因用于回归。报告可按后缀和修订范围筛选。整厂包括出入厂仓储，特殊直管按单独请求列出。生产段保留逐图结果，另在选定范围内按相同请求选取人类面积最小、同面积长宽差最小的一段。两种统计都保留未出码和台数不一致的情况。`results.json` 的 `coverage` 包含分版、当前和历史汇总。便携包的 `核验清单.csv` 可逐修订核对原图版本、入选子图与原文 SHA-256。
 
 ## 前端构建与回归
 
@@ -99,7 +278,8 @@ npm --prefix frontend test
 构建包含 TypeScript 检查。Linux 上浏览器测试还需要 Chromium 的系统库，Playwright 的 `install --with-deps chromium` 可一并安装，可能需要管理员权限。
 
 默认 Playwright 回归用合成或模拟目录，无需本机规则包。已有本地包时可运行
-`COI_LOCAL_INTEGRATION=1 npm --prefix frontend test`，追加真实规则目录和科技进度检查。
+`COI_LOCAL_INTEGRATION=1 npm --prefix frontend test`，追加真实规则目录、科技进度和从面包切换到多机水泥的检查。
+确认切换后保留搜索预算、请求不带地块尺寸，结果可复制游戏蓝图码。
 
 Playwright 在 `127.0.0.1:8767` 启动独立的临时服务，验证默认 6 台设备和 3 条内部线路、物料追踪与平衡、预算切换、过期结果与冲突布局的导出限制、蓝图文件往返及手机视图。按需复查缩放、拖动和侧栏调整，网络节点位置变化不应改变地块坐标。
 

@@ -1,15 +1,25 @@
 // Sextant app/factory/graph/sidebar.tsx · adapted 2026-12-27 · GPL-3.0-only
 import { Switch } from '@headlessui/react'
-import { ArrowPathIcon, CheckIcon, ChevronDownIcon, PlusIcon, XMarkIcon } from '@heroicons/react/24/outline'
+import {
+  ArrowLeftStartOnRectangleIcon, ArrowPathIcon, ArrowRightEndOnRectangleIcon,
+  ArrowsPointingInIcon, CheckIcon, ChevronDownIcon, Cog6ToothIcon, PlusIcon, XMarkIcon,
+} from '@heroicons/react/24/outline'
 import { PlayIcon } from '@heroicons/react/24/solid'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { ProductIcon } from './Icons'
 import ProductSelector from './ProductSelector'
 import ResearchPicker from './ResearchPicker'
 import {
-  fmt, materialName, materials, machine, recipeCandidates, recipeInfo, technologyInfo,
+  fmt, machine, materialName, materials, recipeCandidates, recipeInfo, technologyInfo,
   type Plan, type RateRow, type Settings, usingGameData, versionInfo,
 } from './model'
+
+const examples = [
+  { target: { id: 'Product_Bread', rate: '24' }, supply: [{ id: 'Product_Wheat', rate: '16' }] },
+  { target: { id: 'Product_Cement', rate: '9' }, supply: [
+    { id: 'Product_Limestone', rate: '27' }, { id: 'Product_Coal', rate: '4.5' },
+  ] },
+]
 
 type GoalCardProps = {
   goal: RateRow
@@ -19,21 +29,22 @@ type GoalCardProps = {
   onUpdate: (goal: RateRow) => void
   onEdit: () => void
   onRemove: () => void
+  recipe?: ReactNode
 }
 
-function GoalCard({ goal, input, resultCount, status, onUpdate, onEdit, onRemove }: GoalCardProps) {
+function GoalCard({ goal, input, resultCount, status, onUpdate, onEdit, onRemove, recipe }: GoalCardProps) {
   const name = materialName(goal.id)
   const fulfilled = resultCount !== undefined && (input || resultCount >= +goal.rate)
   return <div data-goal-fulfilled={fulfilled || undefined}
-    className="output-goal rounded border border-gray-700 bg-gray-800 overflow-hidden">
+    className="output-goal min-w-0 overflow-hidden">
     <div className="flex items-center justify-between gap-2 px-2.5 py-2">
-      <button type="button" className="flex items-center gap-1.5 hover:text-blue-300"
+      <button type="button" className="flex grow items-center gap-1.5 hover:text-blue-300"
         onClick={onEdit} title="更换物品">
-        <ProductIcon id={goal.id} />
+        <ProductIcon id={goal.id} size={32} />
         <span className="font-medium">{name}</span>
         <ChevronDownIcon className="size-3.5 text-gray-400"/>
       </button>
-      <input className="w-19 text-right" type="number" inputMode="decimal" step="any"
+      <input className="w-19 shrink-0 text-right" type="number" inputMode="decimal" step="any"
         min="0" required aria-label={name + (input ? '外供上限' : '目标净产量')}
         value={goal.rate} onChange={e => onUpdate({ ...goal, rate: e.target.value })} />
       <button type="button" className="text-gray-400 hover:text-red-300" title="移除"
@@ -41,14 +52,14 @@ function GoalCard({ goal, input, resultCount, status, onUpdate, onEdit, onRemove
         <XMarkIcon className="size-4" />
       </button>
     </div>
-    {resultCount === undefined ? <div className="text-xs px-3 py-1 text-gray-400">{status}</div> : (
-      <div className={`flex items-center justify-end gap-1.5 px-3 py-1 text-xs
-        ${fulfilled ? 'bg-green-900/60 text-green-200' : 'bg-red-900/60 text-red-200'}`}>
-        <span className="mr-auto">{input ? '实际外供' : '净输出'}</span>
+    {recipe}
+    <div className="goal-rate flex items-center gap-1.5 px-3 py-1.5 text-xs">
+      {resultCount === undefined ? status : <>
+        <span className="mr-auto">{input ? '实际外供' : '预计净输出'}</span>
         {fulfilled && <CheckIcon className="size-3.5" />}
         <span>{fmt(resultCount)} / 分钟</span>
-      </div>
-    )}
+      </>}
+    </div>
   </div>
 }
 
@@ -59,16 +70,19 @@ type Props = {
   error: string
   onEdit: (change: Partial<Settings>) => void
   onRun: (mode: 'plan' | 'generate') => void
+  onExample: (settings: Settings) => void
   onCancel: () => void
   onReset: () => void
 }
 
-export function Sidebar({ settings, plan, busy, error, onEdit, onRun, onCancel, onReset }: Props) {
+export function Sidebar({ settings, plan, busy, error, onEdit, onRun, onExample, onCancel, onReset }: Props) {
   type Kind = 'targets' | 'supply'
   const [picker, setPicker] = useState<{kind: Kind; index: number}>()
   const tech = technologyInfo()
   const version = versionInfo()
   const research = tech.available && tech.nodes?.length ? tech.nodes : undefined
+  const presets = usingGameData() ? examples.filter(({ target, supply }) =>
+    [target, ...supply].every(row => materials.includes(row.id))) : []
   const available = (kind: Kind, index: number) =>
     materials.filter(id => !settings[kind].some((row, i) => i !== index && row.id === id))
 
@@ -79,19 +93,52 @@ export function Sidebar({ settings, plan, busy, error, onEdit, onRun, onCancel, 
     onEdit({ [kind]: rows })
   }
 
-  function goals(kind: Kind, title: string) {
+  function recipeChoice(output: string) {
+    const choices = recipeCandidates(output)
+    if (choices.length < 2) return null
+    const locked = settings.lockedRecipes[output]
+    const selected = locked ?? plan?.recipe_runs.find(run => run.output_rates[output])?.recipe_id
+    const name = materialName(output)
+    function select(id?: string) {
+      const lockedRecipes = { ...settings.lockedRecipes }
+      if (id) lockedRecipes[output] = id
+      else delete lockedRecipes[output]
+      onEdit({ lockedRecipes })
+    }
+    return <div key={output} className="flex min-w-0 gap-2 px-2.5 pb-2 items-center text-xs">
+      <select aria-label={name + '配方'} className="min-w-0 flex-1" value={selected ?? ''} title={selected}
+        onChange={e => select(e.target.value)}>
+        <option value="">自动选择配方</option>
+        {choices.map(recipe => {
+          const inputs = Object.keys(recipe.inputs).map(materialName).join('、')
+          const label = recipe.primary_output ? machine(recipe.machine)?.name : recipe.name
+          return <option key={recipe.id} value={recipe.id}>
+            {label ?? recipe.name}{inputs && ' ← ' + inputs}
+          </option>
+        })}
+      </select>
+      <button type="button" className={locked ? 'text-amber-300' : 'text-teal-300'} disabled={!selected}
+        aria-label={(locked ? '解除锁定' : '锁定') + name + '配方'} title={locked ? '恢复自动选择' : '锁定当前配方'}
+        onClick={() => select(locked ? undefined : selected)}>{locked ? '已锁定' : '自动'}</button>
+    </div>
+  }
+
+  function goals(kind: Kind) {
     const rows = settings[kind]
     const input = kind === 'supply'
     const rates = plan?.feasible ? (input ? plan.external_inputs : plan.net_outputs) : undefined
     const status = busy ? '计算中…' : error ? '计算失败' : plan ? '方案不可行' : '待计算'
     return <section>
-      <div className="flex items-center mb-2">
-        <h2>{title}</h2>
+      <div className="flex items-center mb-1">
+        <h2>{input
+          ? <><ArrowRightEndOnRectangleIcon/>外部输入</>
+          : <><ArrowLeftStartOnRectangleIcon/>目标输出</>}</h2>
         <span className="ml-auto text-xs text-gray-400">{input ? '上限' : '目标'} / 分钟</span>
       </div>
       <div className="grid gap-2">
         {rows.map((goal, i) => (
           <GoalCard key={goal.id} goal={goal} input={input} status={status}
+            recipe={!input && recipeChoice(goal.id)}
             resultCount={rates && (rates[goal.id] ?? 0)}
             onUpdate={row => update(kind, i, row)}
             onEdit={() => setPicker({ kind, index: i })}
@@ -102,82 +149,78 @@ export function Sidebar({ settings, plan, busy, error, onEdit, onRun, onCancel, 
             <PlusIcon className="size-4"/>{input ? '添加外供物品' : '添加目标物品'}
           </button>}
       </div>
+      {input && usingGameData() && <p className="text-xs text-gray-400">未指定时按规则自动外供，填 0 可禁止。</p>}
     </section>
   }
 
   function recipeChoices() {
-    if (!plan?.recipe_runs.length && !research) return null
-    return <section>
-      <div className="flex items-center mb-2">
-        <h2>配方与科技</h2>
-        {!!plan?.recipe_runs.length && <span className="ml-auto text-xs text-gray-400">可锁定替代配方</span>}
-      </div>
-      <div className="grid gap-2">
-        {research && <ResearchPicker nodes={research} completed={settings.completedTech}
-          onChange={completedTech => onEdit({ completedTech })} />}
-        {plan?.recipe_runs.map(run => {
-          const output = recipeInfo(run.recipe_id)?.primary_output
-            ?? Object.keys(run.output_rates).find(id => recipeCandidates(id).length > 1)
-            ?? Object.keys(run.output_rates)[0]
-          const choices = recipeCandidates(output)
-          if (!output || choices.length < 2) return null
-          const selected = settings.lockedRecipes[output] ?? run.recipe_id
-          return <label key={run.recipe_id} className="grid gap-1 rounded border border-gray-700 bg-gray-800 px-2.5 py-2 text-xs">
-            <span className="flex items-center justify-between gap-2 text-gray-300">
-              <span>{materialName(output)}</span>
-              <span className="text-gray-500">{machine(run.machine_id)?.name ?? run.machine_id}</span>
-            </span>
-            <select value={selected} onChange={e => onEdit({
-              lockedRecipes: { ...settings.lockedRecipes, [output]: e.target.value },
-            })}>
-              {choices.map(recipe => <option key={recipe.id} value={recipe.id}>
-                {recipe.name}{recipe.tier ? ` · 阶段 ${recipe.tier}` : ''}
-              </option>)}
-            </select>
-          </label>
-        })}
-      </div>
-    </section>
+    const outputs = new Set(Object.keys(settings.lockedRecipes))
+    for (const run of plan?.recipe_runs ?? []) {
+      if (settings.targets.some(row => run.output_rates[row.id])) continue
+      const output = Object.keys(run.output_rates).find(id => plan?.internal_flow[id])
+        ?? recipeInfo(run.recipe_id)?.primary_output
+      if (output && recipeCandidates(output).length > 1) outputs.add(output)
+    }
+    for (const target of settings.targets) outputs.delete(target.id)
+    if (!outputs.size && !research) return null
+    return <div className="grid gap-2">
+      {research && <ResearchPicker nodes={research} completed={settings.completedTech}
+        onChange={completedTech => onEdit({ completedTech })} />}
+      {[...outputs].map(output => <div key={output} className="min-w-0 rounded border border-gray-700 bg-gray-800">
+        <div className="px-2.5 py-2">{materialName(output)}</div>
+        {recipeChoice(output)}
+      </div>)}
+    </div>
   }
 
   return <form className="sidebar flex flex-col h-full" onSubmit={e => { e.preventDefault(); onRun('generate') }}>
     <div className="overflow-y-auto grow min-h-0">
-      {goals('targets', '生产目标')}
-      {goals('supply', '外部供应')}
-      <section>
-        <h2>地块尺寸</h2>
-        <div className="flex items-end gap-3 mt-2 text-gray-300">
-          <label className="min-w-0">宽度
-            <input type="number" min="1" required className="w-full mt-1" value={settings.width}
-              onChange={e => onEdit({ width: e.target.value })} />
-          </label>
-          <span className="mb-2 text-gray-400">×</span>
-          <label className="min-w-0">长度
-            <input type="number" min="1" required className="w-full mt-1" value={settings.length}
-              onChange={e => onEdit({ length: e.target.value })} />
-          </label>
-        </div>
-      </section>
-      <section className="grid gap-3">
-        <h2>科技与资源</h2>
-        {usingGameData() ? <>
-          <label className="flex items-center justify-between text-gray-300">
-            机器阶段上限
-            <select className="w-29" value={settings.maxTier}
-              onChange={e => onEdit({ maxTier: e.target.value })}>
-              <option value="">自动</option>
-              {(tech.tier_options ?? []).map(tier =>
-                <option key={tier} value={tier}>阶段 {tier}</option>)}
+      {!!presets.length && <div className="preset-bar">
+        <span>快速示例</span>
+        {presets.map(({ target, supply }) =>
+          <button type="button" key={target.id} disabled={busy} title="替换目标和外供后生成蓝图"
+            onClick={() => onExample({ ...settings, targets: [target], supply })}>
+            <ProductIcon id={target.id} size={20}/>{materialName(target.id)} {target.rate}
+          </button>)}
+      </div>}
+      {goals('targets')}
+      {goals('supply')}
+      {usingGameData() && <section>
+        <h2><ArrowsPointingInIcon/>最小化 XY 占地</h2>
+        <p className="text-[13px] text-gray-400">满足产量和连线要求后，先最小化面积，同面积优先接近正方形，再缩短线路。</p>
+        <div className="grid grid-cols-[1fr_auto] gap-3 text-gray-300">
+          <label className="grid gap-1.5 min-w-0">
+            紧凑搜索
+            <select className="min-w-0" value={settings.layoutIterations} title="每种连接方案的基础预算。复杂产线会追加分组搜索，安装加速器后可多进程并行，深入档可能需要几分钟。"
+              onChange={e => onEdit({ layoutIterations: +e.target.value })}>
+              <option value={300}>快速 · 300 次</option>
+              <option value={3000}>标准 · 3,000 次</option>
+              <option value={30000}>深入 · 30,000 起</option>
             </select>
           </label>
-          <div className="text-xs text-gray-400 grid gap-1">
-            <p>{tech.tier_description}</p>
-            {version && <p>社区数据 {version.game_version} · {version.steam_build
-              ? '原型 Steam Build ' + version.steam_build : '缺少原型快照'}
-              {!version.community_build_verified && '。社区数据构建未核验。'}</p>}
-            <p className="text-amber-300">{tech.description ?? '真实科技解锁图未导出，阶段上限只用于规划约束。'}</p>
-          </div>
-        </> : <label className="flex items-center justify-between text-gray-300">
+          <label className="grid gap-1.5">
+            运输等级
+            <select value={settings.transportTier} title="平带最高 T3，散货带和管道最高 T4，熔融金属槽不分等级。"
+              onChange={e => onEdit({ transportTier: +e.target.value })}>
+              {[1, 2, 3, 4].map(tier => <option key={tier} value={tier}>T{tier}{tier === 3 && ' · 默认'}</option>)}
+            </select>
+          </label>
+        </div>
+        {settings.transportTier === 4 && <p className="text-xs text-gray-400">平带最高 T3，散货带和管道使用 T4。</p>}
+        <p className="text-xs text-gray-400">进出厂同料共仓，吞吐不足时增仓。剩余废气就近接烟囱，全部设备计入占地。</p>
+      </section>}
+      <section className="grid gap-3">
+        <h2><Cog6ToothIcon/>配方与科技</h2>
+        {recipeChoices()}
+        {usingGameData() ? <label className="flex items-center justify-between text-gray-300">
+          机器阶段上限
+          <select className="w-29" value={settings.maxTier}
+            onChange={e => onEdit({ maxTier: e.target.value })}>
+            <option value="">自动</option>
+            {(tech.tier_options ?? []).map(tier =>
+              <option key={tier} value={tier}>阶段 {tier}</option>)}
+          </select>
+        </label> : <label className="flex items-center justify-between text-gray-300">
           解锁高级甲机
           <Switch aria-label="解锁高级甲机" checked={settings.advanced} onChange={advanced => onEdit({ advanced })}
             className="group inline-flex h-5 w-9 items-center rounded-full bg-gray-700 data-checked:bg-teal-600">
@@ -185,7 +228,7 @@ export function Sidebar({ settings, plan, busy, error, onEdit, onRun, onCancel, 
           </Switch>
         </label>}
         <label className="flex items-center justify-between text-gray-300">
-          电力上限
+          电力上限 (kW)
           <input type="number" step="any" min="0" className="w-29 text-right" placeholder="不限制"
             value={settings.power} onChange={e => onEdit({ power: e.target.value })}/>
         </label>
@@ -197,8 +240,16 @@ export function Sidebar({ settings, plan, busy, error, onEdit, onRun, onCancel, 
             <option value="planning">显示差额</option>
           </select>
         </label>}
+        {usingGameData() && <div className="text-xs text-gray-400 grid gap-1">
+          <p>{tech.tier_description}</p>
+          <p>{tech.description ?? '真实科技解锁图未导出，阶段上限只用于规划约束。'}</p>
+          {version && <p>{version.game_version} · {version.steam_build
+            ? '原型 Steam Build ' + version.steam_build : '缺少原型快照'}
+            {!!version.native_recipe_count && ' · 原版核对 ' + version.native_recipe_count + ' 条配方'}
+            {version.verified_on && ' · ' + version.verified_on}
+            {!version.community_build_verified && '。社区数据构建未核验。'}</p>}
+        </div>}
       </section>
-      {recipeChoices()}
     </div>
     <div className="shrink-0 border-t border-gray-700 p-4 grid gap-2 bg-zinc-950">
       {error && <div className="md:hidden text-amber-300" role="alert">{error}</div>}

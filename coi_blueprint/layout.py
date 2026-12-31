@@ -1,9 +1,4 @@
-"""把生产方案展开为可校验的内部单层蓝图。
-
-布局器是确定性的首版模板。它按配方行排列设备，给输入和输出端口
-分配格点位置，再用轴对齐路径连接内部物料。它先输出项目内部模型，
-COI 规则包模式随后由独立编码器附加游戏蓝图码。
-"""
+"""把生产计划展开为蓝图。原版按实际端口搜索，合成规则保留模板用作回归。"""
 
 from __future__ import annotations
 
@@ -12,8 +7,10 @@ from typing import Any, Mapping
 
 from .blueprint import Blueprint, Connection, Entity, Port
 from .geometry import GeometryIssue, GeometryValidator
-from .production import EPSILON, PlanningRequest, ProductionPlan, Recipe, plan_production
-from .transport import normalize_shape, transport_capacity, transport_prototype
+from .elevation import external_spans
+from .production import PlanningRequest, ProductionPlan
+from .compact import footprint, solve
+from .native import build_network, check_contacts, layout_production, verify_network
 
 
 @dataclass(frozen=True)
@@ -22,6 +19,7 @@ class LayoutOptions:
     length: int
     height: int = 1
     gap: int = 2
+    auto_size: bool = False
 
     @classmethod
     def from_request(cls, value: Mapping[str, Any], row_count: int) -> "LayoutOptions":
@@ -37,7 +35,7 @@ class LayoutOptions:
             width, length, height = 64, max(16, row_count * 8), 1
         if width <= 0 or length <= 0 or height <= 0:
             raise ValueError("rectangle 的宽、长和高度必须为正数")
-        return cls(width, length, height)
+        return cls(width, length, height, auto_size=not raw)
 
 
 def _axis_path(source: tuple[int, int, int], target: tuple[int, int, int], corridor_y: int = 0) -> list[tuple[int, int, int]]:
@@ -105,185 +103,118 @@ def is_game_rule_package(request: PlanningRequest) -> bool:
             or (request.progress.rule_package or "").startswith("coi-"))
 
 
-def _bind_native_ports(
-    entity: Entity, rotation: Mapping[str, Any], recipe: Recipe, bindings: Mapping[str, Any],
-    product_shapes: Mapping[str, str], diagnostics: list[str],
-) -> None:
-    ports_by_name: dict[str, list[Mapping[str, Any]]] = {}
-    for raw in rotation["ports"]:
-        ports_by_name.setdefault(raw["name"], []).append(raw)
-    bound: set[str] = set()
-    for side, role, prefix in (("inputs", "Input", "in"), ("outputs", "Output", "out")):
-        for material in sorted(getattr(recipe, side)):
-            names = sorted(set(bindings[side].get(material, [])))
-            label = f"{entity.prototype}/{recipe.source_recipe_id or recipe.id} {role} {material}"
-            if not names:
-                diagnostics.append(f"{label} 缺少原版端口关联")
-            for name in names:
-                raw_ports = ports_by_name.get(name, [])
-                if len(raw_ports) != 1:
-                    diagnostics.append(f"{label} 的原版端口 {name} 缺失或名称重复")
-                    continue
-                raw = raw_ports[0]
-                if raw["dir"] != role:
-                    diagnostics.append(f"{label} 的原版端口 {name} 方向类型为 {raw['dir']}")
-                    continue
-                shape = normalize_shape(product_shapes.get(material))
-                if shape is None or normalize_shape(raw["shape"]) != shape:
-                    diagnostics.append(f"{label} 的原版端口 {name} 形状 {raw['shape']} 与物料不匹配")
-                    continue
-                direction = {(0, -1): 0, (1, 0): 1, (0, 1): 2, (-1, 0): 3}.get((raw["dx"], -raw["dy"]))
-                if direction is None:
-                    diagnostics.append(f"{label} 的原版端口 {name} 朝向无效")
-                    continue
-                if name in bound:
-                    diagnostics.append(f"{label} 的原版端口 {name} 还有其他物料关联")
-                    continue
-                bound.add(name)
-                # 原版使用锚点偏移且 y 向北，内部使用占格左上角且 y 向南。
-                offset = (raw["x"] - rotation["l"], rotation["t"] - raw["y"], raw["z"])
-                entity.ports.append(Port(f"{prefix}:{material}@{name}", offset, direction,
-                                         material=material, entity_id=entity.id))
-
-
-def _native_connection(
-    request: PlanningRequest, plan: ProductionPlan, blueprint: Blueprint, snapshot: Mapping[str, Any],
-) -> str | None:
-    rows = plan.recipe_runs
-    required = {material: rate - plan.external_inputs.get(material, 0.0)
-                for material, rate in plan.internal_flow.items()
-                if rate - plan.external_inputs.get(material, 0.0) > EPSILON}
-    entities = blueprint.entities
-    if len(entities) == 1:
-        if required:
-            return "单机方案需要内部物料循环，当前原版布局无法布线"
-        entities[0].x, entities[0].y = 2, 2
-        return None
-
-    candidates = [
-        (material, producer_index, consumer_index)
-        for material in required
-        for producer_index, producer in enumerate(rows)
-        for consumer_index, consumer in enumerate(rows)
-        if producer_index != consumer_index
-        and material in producer["output_rates"] and material in consumer["input_rates"]
-    ]
-    if len(required) != 1 or len(candidates) != 1:
-        return "两机原版布局需要唯一的内部物料连接"
-    material, producer_index, consumer_index = candidates[0]
-    producer, consumer = entities[producer_index], entities[consumer_index]
-    flow = required[material]
-    if (flow > rows[producer_index]["output_rates"][material] + EPSILON
-            or abs(flow - rows[consumer_index]["input_rates"][material]) > EPSILON):
-        return f"物料 {material} 需要合流或循环，当前两机原版布局无法布线"
-
-    source_ports = [p for p in producer.ports if p.material == material and p.id.startswith("out:") and p.direction == 1]
-    target_ports = [p for p in consumer.ports if p.material == material and p.id.startswith("in:") and p.direction == 3]
-    if not source_ports or not target_ports:
-        return f"物料 {material} 缺少相向的东向输出和西向输入端口"
-
-    prototype = transport_prototype(request.product_shapes.get(material), request.preferences)
-    capacity = transport_capacity(snapshot, prototype) if prototype is not None else None
-    if capacity is None:
-        return f"物料 {material} 的原版运输原型 {prototype or '未知'} 缺少有效快照容量"
-    if flow > capacity + EPSILON:
-        return f"物料 {material} 的流量 {flow:g}/min 超过 {prototype} 的容量 {capacity:g}/min"
-
-    for out_port in source_ports:
-        for in_port in target_ports:
-            out_x, out_y, _ = out_port.offset
-            in_x, in_y, _ = in_port.offset
-            producer_x = producer_y = 2
-            port_x, port_y = producer_x + out_x, producer_y + out_y
-            consumer_x, consumer_y = port_x + 3 - in_x, port_y - in_y
-            if (out_x + 1 < producer.width or in_x - 1 >= 0
-                    or consumer_x < producer_x + producer.width or consumer_y < 0
-                    or max(producer_x + producer.width, consumer_x + consumer.width) > blueprint.width
-                    or max(producer_y + producer.length, consumer_y + consumer.length) > blueprint.length
-                    or not (0 <= port_x + 1 < port_x + 2 < blueprint.width and 0 <= port_y < blueprint.length)):
-                continue
-            producer.x, producer.y = producer_x, producer_y
-            consumer.x, consumer.y = consumer_x, consumer_y
-            blueprint.connections.append(Connection(
-                "line-1", producer.id, out_port.id, consumer.id, in_port.id,
-                [(port_x + step, port_y, 0) for step in range(4)],
-                capacity=capacity, flow=flow, transport=prototype, material=material,
-            ))
-            return None
-    return f"物料 {material} 的原版端口无法在指定矩形内留出两格直线运输空间"
-
-
 def _layout_native(
-    request: PlanningRequest, plan: ProductionPlan, options: LayoutOptions, snapshot: Mapping[str, Any],
+    request: PlanningRequest, plan: ProductionPlan, options: LayoutOptions, snapshot: Mapping[str, Any], *, shared=False,
 ) -> Blueprint:
     entities, _ = _build_entities(request, plan, options, template_ports=False)
     blueprint = Blueprint(options.width, options.length, options.height, entities)
-    recipes = {(recipe.machine, recipe.id): recipe for recipe in request.recipes}
-    diagnostics: list[str] = []
-    for entity in entities:
-        machine = snapshot["machines"].get(entity.prototype)
-        rotation = next((item for item in machine["rotations"] if item["rot"] == 0), None) if machine else None
-        if rotation is None:
-            diagnostics.append(f"机器 {entity.prototype} 缺少原版 rot=0 占格和端口")
-            continue
-        left, right, bottom, top = (rotation[key] for key in ("l", "r", "b", "t"))
-        entity.width, entity.length = right - left + 1, top - bottom + 1
-        entity.metadata["native_bounds"] = [left, right, bottom, top]
-        recipe = recipes.get((entity.prototype, entity.recipe))
-        source_id = (recipe.source_recipe_id or recipe.id) if recipe else entity.recipe
-        bindings = machine["recipes"].get(source_id)
-        if recipe is None or bindings is None:
-            diagnostics.append(f"机器 {entity.prototype} 缺少原版配方 {source_id} 的端口关联")
-            continue
-        _bind_native_ports(entity, rotation, recipe, bindings, request.product_shapes, diagnostics)
-        for port in entity.ports:
-            if port.offset[2] != 0:
-                diagnostics.append(f"机器 {entity.prototype} 的原版端口 {port.id} 位于 z={port.offset[2]}，当前仅支持 z=0 端口")
+    network = build_network(request, plan, entities, snapshot, shared=shared)
+    if shared:
+        blueprint.metadata["shared_ports"] = True
+    diagnostics = network.diagnostics
     if snapshot.get("library_version") != 7:
         diagnostics.append("原型快照 library_version 不是已支持的 7")
     if options.height != 1:
         diagnostics.append("当前编码器只支持单层 z=0 布局")
-    if not (1 <= len(entities) <= 2) or len(entities) != len(plan.recipe_runs):
-        diagnostics.append("当前原版布局仅支持一台机器或两台使用不同配方的机器")
     if not diagnostics:
-        failure = _native_connection(request, plan, blueprint, snapshot)
+        def rebuild(feeds):
+            fresh, _ = _build_entities(request, plan, options, template_ports=False)
+            return build_network(request, plan, fresh, snapshot, shared=True, feeds=feeds)
+
+        from .flow_search import improve
+
+        budget = request.preferences.get("layout_iterations", 30_000)
+        buffered = request.preferences.get("buffer_io")
+        failure = None
+        if not (buffered and improve(blueprint, network, request, budget, options.auto_size)):
+            failure = solve(blueprint, network, budget, access=external_spans(request),
+                            auto_size=options.auto_size, snapshot=snapshot,
+                            rebuild=rebuild if shared and not buffered else None)
+        if not failure:
+            failure = check_contacts(blueprint, snapshot)
         if failure:
             diagnostics.append(failure)
+        stats = blueprint.metadata.get("search")
+        if stats:
+            stats["total_iterations"] = (stats["iterations"] + stats.get("packing_iterations", 0)
+                                         + stats.get("dense_joins", 0) + stats.get("dense_moves", 0))
+            stats["total_feasible"] = stats["feasible"]
+    if options.auto_size and entities:
+        size = footprint(blueprint)
+        blueprint.width = size["x"] + size["width"]
+        blueprint.length = size["y"] + size["length"]
     if diagnostics:
-        blueprint.metadata.update(layout_mode="native_preview", native_diagnostics=list(dict.fromkeys(diagnostics)))
+        blueprint.metadata.update(layout_mode="native_preview", native_diagnostics=diagnostics)
     else:
         blueprint.metadata["layout_mode"] = "native_snapshot"
     return blueprint
 
 
 def native_layout_diagnostic(request: PlanningRequest, blueprint: Blueprint) -> str | None:
-    """重建当前快照布局并核对蓝图，校验设备锚点、端口和运输规格。"""
+    """编码前从目标重算设备台数、端口和流量，不信任传入的搜索分数或校验报告。"""
     snapshot = request.prototype_snapshot
     if snapshot is None:
         return "当前规则包缺少原型快照"
-    plan = plan_production(request)
+    shared = blueprint.metadata.get("shared_ports", False)
+    if shared and not (snapshot.get("mini_zips") or snapshot.get("balancers")):
+        return "本快照未提供分合流原型"
+    plan = layout_production(request, shared=shared)
     if not plan.feasible:
         return "当前规划不可行，无法生成游戏蓝图码"
-    options = LayoutOptions.from_request({"rectangle": request.preferences.get("rectangle", {})}, len(plan.recipe_runs))
-    expected = _layout_native(request, plan, options, snapshot)
-    diagnostics = expected.metadata.get("native_diagnostics")
-    if diagnostics:
-        return "。".join(diagnostics)
-    if (blueprint.metadata.get("layout_mode") != "native_snapshot"
-            or (blueprint.width, blueprint.length, blueprint.height) != (expected.width, expected.length, expected.height)
-            or sorted(blueprint.entities, key=lambda entity: entity.id)
-            != sorted(expected.entities, key=lambda entity: entity.id)):
-        return "蓝图布局标记、设备变换或端口绑定与当前原型快照不一致"
-    if sorted(blueprint.connections, key=lambda connection: connection.id) != expected.connections:
-        return "蓝图线路、运输原型或容量与当前原型快照不一致"
-    return None
+    options = LayoutOptions.from_request(request.preferences, len(plan.recipe_runs))
+    if (blueprint.metadata.get("layout_mode") != "native_snapshot" or options.height != 1
+            or (not options.auto_size and blueprint.height != options.height)):
+        return "蓝图布局标记或高度与请求不一致"
+    if options.auto_size:
+        size = footprint(blueprint)
+        if not size or size["x"] or size["y"] or (blueprint.width, blueprint.length) != (size["width"], size["length"]):
+            return "蓝图边界与设备和线路的实际包围盒不一致"
+    elif (blueprint.width, blueprint.length) != (options.width, options.length):
+        return "蓝图地块与请求不一致"
+    entities, _ = _build_entities(request, plan, options, template_ports=False)
+    trees = "trunk_trees" in blueprint.metadata
+    single = blueprint.metadata.get("single_trunk", False)
+    if type(single) is not bool or (single and not trees) or (trees and (
+            not options.auto_size or "shared_feeds" in blueprint.metadata or "lift_spans" in blueprint.metadata)):
+        return "干线与端口模式不一致"
+    network = build_network(request, plan, entities, snapshot, shared=shared, single=single,
+                            feeds=blueprint.metadata.get("shared_feeds", ()))
+    if trees:
+        from .trunks import expand
+
+        try:
+            network = expand(network, request, blueprint.metadata["trunk_trees"])
+        except ValueError as exc:
+            return str(exc)
+    if "lift_spans" in blueprint.metadata:
+        from .lifts import expand
+
+        try:
+            network = expand(network, request, blueprint.metadata["lift_spans"])
+        except ValueError as exc:
+            return str(exc)
+    issue = verify_network(blueprint, network)
+    if issue:
+        return issue
+    access = blueprint.metadata.get("pipe_access", [])
+    if access:
+        spans = external_spans(request)
+        eligible = {(e.id, p.id): spans[p.material] for e in blueprint.entities
+                    for p in e.ports if p.material in spans}
+        if not options.auto_size or not isinstance(access, list) or any(
+                not isinstance(row, list) or len(row) != 3 or type(row[2]) is not int or
+                not all(isinstance(key, str) for key in row[:2]) or
+                eligible.get(tuple(row[:2])) != row[2] for row in access):
+            return "外接管道升降与原型不一致"
+    return check_contacts(blueprint, snapshot)
 
 
 def layout_plan(request: PlanningRequest, plan: ProductionPlan | None = None) -> Blueprint | None:
-    plan = plan or plan_production(request)
+    if plan is None:
+        return _best_layout(request)[1]
     if not plan.feasible:
         return None
-    options = LayoutOptions.from_request({"rectangle": request.preferences.get("rectangle", {})}, len(plan.recipe_runs))
+    options = LayoutOptions.from_request(request.preferences, len(plan.recipe_runs))
     if request.prototype_snapshot is not None:
         return _layout_native(request, plan, options, request.prototype_snapshot)
     if is_game_rule_package(request):
@@ -346,21 +277,104 @@ def layout_plan(request: PlanningRequest, plan: ProductionPlan | None = None) ->
     return Blueprint(options.width, options.length, options.height, entities, connections)
 
 
+def _best_layout(request):
+    """共仓时先联合决定设备位置和分合流树。小网络同时保留固定连线布局参与比较。"""
+    snapshot = request.prototype_snapshot
+    budget = request.preferences.get("layout_iterations", 30_000)
+    if (not request.preferences.get("buffer_io") or budget < 3000 or not snapshot
+            or snapshot.get("library_version") != 7 or not snapshot.get("mini_zips")):
+        return _standard_layout(request)
+    shared = layout_production(request, shared=True)
+    options = LayoutOptions.from_request(request.preferences, len(shared.recipe_runs))
+    if not shared.feasible or not options.auto_size or options.height != 1:
+        return _standard_layout(request)
+    from .trunk_search import search
+    from .flow_search import _score
+
+    entities, _ = _build_entities(request, shared, options, template_ports=False)
+    network = build_network(request, shared, entities, snapshot, shared=True, single=True)
+    proposal = search(request, network, budget)
+    if not proposal:
+        return _standard_layout(request)
+    if len(entities) > 6 or len(network.links) > 24:
+        return shared, proposal
+    plan, original = _standard_layout(request)
+    if original.metadata.get("layout_mode") != "native_snapshot" or _score(proposal) < _score(original):
+        plan, original, proposal = shared, proposal, original
+    stats = original.metadata.get("search")
+    if stats:
+        for key in ("total_iterations", "total_feasible"):
+            stats[key] = stats.get(key, 0) + proposal.metadata.get("search", {}).get(key, 0)
+    return plan, original
+
+
+def _standard_layout(request):
+    """先试配方最少台数，再比较原有独立端口网络。面积下界可排除必败的候选。"""
+    plan = layout_production(request)
+    snapshot = request.prototype_snapshot
+    if not snapshot or not (snapshot.get("mini_zips") or snapshot.get("balancers")) or not plan.feasible:
+        return plan, layout_plan(request, plan)
+    shared = layout_production(request, shared=True)
+    options = LayoutOptions.from_request(request.preferences, len(shared.recipe_runs))
+    entities, _ = _build_entities(request, shared, options, template_ports=False)
+    network = build_network(request, shared, entities, snapshot, shared=True)
+    if network.diagnostics or len(network.variants) == len(entities):
+        return plan, layout_plan(request, plan)
+    if request.preferences.get("buffer_io") and shared.recipe_runs == plan.recipe_runs:
+        fresh, _ = _build_entities(request, plan, options, template_ports=False)
+        if network == build_network(request, plan, fresh, snapshot):
+            return plan, layout_plan(request, plan)
+    proposal = _layout_native(request, shared, options, snapshot, shared=True)
+    if (request.preferences.get("buffer_io") and proposal.metadata["layout_mode"] == "native_snapshot"
+            and shared.total_machine_count < plan.total_machine_count):
+        return shared, proposal
+    size = footprint(proposal)
+    lower = sum(row["machine_count"] * min(((r["r"]-r["l"]+1)*(r["t"]-r["b"]+1)
+                for r in snapshot["machines"].get(row["machine_id"], {}).get("rotations", ())), default=0)
+                for row in plan.recipe_runs)
+    if proposal.metadata["layout_mode"] != "native_snapshot" or size["area"] >= lower:
+        independent = layout_plan(request, plan)
+
+        def score(bp):
+            if bp.metadata["layout_mode"] != "native_snapshot":
+                return (float("inf"),)
+            box = footprint(bp)
+            return box["area"], abs(box["width"] - box["length"]), box["route_length"]
+
+        if score(independent) <= score(proposal):
+            result = independent
+        else:
+            plan, result = shared, proposal
+        stats = result.metadata.get("search")
+        if stats:
+            searches = [b.metadata.get("search", {}) for b in (proposal, independent)]
+            for field in ("total_iterations", "total_feasible"):
+                stats[field] = sum(search.get(field, 0) for search in searches)
+            for search in searches:
+                if search.get("dense_diagnostic"):
+                    stats.setdefault("dense_diagnostic", search["dense_diagnostic"])
+        return plan, result
+    return shared, proposal
+
+
 def generate_from_dict(value: Mapping[str, Any]) -> dict[str, Any]:
-    request = PlanningRequest.from_dict(value)
-    plan = plan_production(request)
+    return generate_request(PlanningRequest.from_dict(value))
+
+
+def generate_request(request: PlanningRequest) -> dict[str, Any]:
+    plan, blueprint = _best_layout(request)
     result: dict[str, Any] = {
         "plan": plan.to_dict(),
         "blueprint": None,
+        "footprint": None,
         "report": None,
         "blueprint_code": None,
         "blueprint_code_diagnostics": [],
     }
     if plan.feasible:
-        blueprint = layout_plan(request, plan)
         result["blueprint"] = blueprint.to_dict() if blueprint is not None else None
         if blueprint is not None:
-            report = GeometryValidator().validate(blueprint)
+            report = GeometryValidator().validate(blueprint, snapshot=request.prototype_snapshot)
             report_dict = report.to_dict()
             if not blueprint.entities:
                 report_dict["valid"] = False
@@ -368,6 +382,8 @@ def generate_from_dict(value: Mapping[str, Any]) -> dict[str, Any]:
                     GeometryIssue("empty_blueprint", "可行方案没有可布局的设备").to_dict()
                 )
             result["report"] = report_dict
+            if report_dict["valid"]:
+                result["footprint"] = footprint(blueprint)
             if report_dict["valid"] and (request.game_version or is_game_rule_package(request)):
                 from .blueprint_code import BlueprintCodeError, encode_blueprint
 

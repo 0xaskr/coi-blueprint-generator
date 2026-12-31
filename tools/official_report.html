@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>COI · 官网蓝图对照</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1016;--card:#111a23;--rule:#283646;--fg:#f2f5f7;--low:#a2b4c4;--teal:#62debe;--orange:#ffba78;font:14px/1.6 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--fg);background:var(--bg);font-variant-numeric:tabular-nums}
+*{box-sizing:border-box}body{margin:0}main{max-width:1660px;margin:auto;padding:26px clamp(14px,3.3vw,60px) 40px}
+a{color:var(--teal);text-underline-offset:4px}a:hover{text-decoration:none}header,.line,nav,.actions,.legend{display:flex;gap:12px;align-items:center;flex-wrap:wrap}header,.line{justify-content:space-between}
+.eyebrow{font:600 12px/1.4 Consolas,monospace;color:var(--teal);letter-spacing:2px}h1,h2,h3,p{margin:0}h1{font-size:clamp(24px,2.4vw,34px);font-weight:650;letter-spacing:-.8px}h2{font-size:20px;line-height:1.4}h3{font-size:14px}
+em{font-style:normal}strong{font-weight:600}small,.muted,.sub{color:var(--low)}small,.sub{font-size:12px}.good{color:var(--teal)}.bad{color:var(--orange)}
+#stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:18px 0 20px}
+.stat,.panel{border:1px solid var(--rule);border-radius:10px;background:var(--card);min-width:0}
+.stat{padding:12px 19px}.stat b{font-size:26px;display:block;line-height:1.5}.stat b span{font-size:14px;font-weight:400;color:var(--low)}.stat p{font-size:13px;color:var(--low)}
+button,input,select{font:inherit;padding:7px 12px;border-radius:6px;border:1px solid #334559;background:#15202d;color:inherit}button,select{cursor:pointer}button:hover,select:hover{background:#22354a}
+button.active{background:#18372f;color:#7df1d2;border-color:#347966}button.primary{background:var(--teal);color:#08211c;font-weight:600;border-color:transparent}button:disabled{opacity:.4;cursor:auto}
+nav{gap:7px}#count{margin:0 6px}input{width:180px;max-width:100%}.bar{margin-bottom:12px}.grid{display:grid;grid-template-columns:minmax(414px,.93fr) minmax(0,1.45fr);gap:16px;align-items:start}
+#list{overflow:auto;max-height:75vh}table{width:100%;border-spacing:0;text-align:left}th,td{padding:10px 12px;border-bottom:1px solid var(--rule);font-size:13px}
+th{color:var(--low);background:#172330;position:sticky;top:0;z-index:1;font-weight:500;white-space:nowrap}
+td:not(:first-child),th:not(:first-child){text-align:right;white-space:nowrap}td:first-child{max-width:clamp(125px,13vw,204px)}td span{display:block;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+tr[data-i]{cursor:pointer}tr[data-i]:hover{background:#172b3b}tr.selected{background:#17322f;box-shadow:inset 3px 0 var(--teal)}
+#detail{padding:20px;overflow-wrap:anywhere}.meta{margin:7px 0 11px}.actions{gap:6px;margin:10px 0}.actions button{font-size:13px}
+#note{padding:10px 13px;background:#192634;border-radius:6px;font-size:13px;line-height:1.7;color:#cbd6e0}
+.drawings,.flows{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:13px 0}
+figure{padding:0;margin:0;min-width:0}figcaption{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:6px}
+canvas{width:100%;display:block;cursor:zoom-in}.stage{min-height:100px;background:#0b131c;border:1px solid var(--rule);border-radius:6px;overflow:hidden;display:grid;place-items:center}
+.legend{gap:6px 14px;font-size:12px;margin:6px 0 12px;color:var(--low)}.legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px}
+.flow{font-size:13px}.flow div{display:flex;justify-content:space-between;border-bottom:1px solid #23303d;padding:3px 0;gap:6px}.flow b{font-weight:500;color:#d6e2ec}
+footer{margin-top:18px;color:var(--low);font-size:13px}footer p{margin:6px 0}dialog{padding:12px;background:#101a24;color:var(--fg);border:1px solid #4a6479;border-radius:10px;max-width:94vw;max-height:95vh;width:1200px}dialog::backdrop{background:#050a11dd}dialog canvas{cursor:zoom-out}
+@media(max-width:1040px){.grid{grid-template-columns:1fr}#list{max-height:38vh}#stats{grid-template-columns:1fr 1fr}}
+@media(max-width:590px){.stat{padding:9px 11px}.stat b{font-size:22px}.stat p{font-size:11px}#stats{gap:7px}.drawings{grid-template-columns:1fr}.flows{gap:9px}#detail{padding:12px}td,th{padding:8px 6px;font-size:12px}td:first-child{max-width:115px}button,input,select{font-size:13px;padding:7px}h2{font-size:17px}}
+</style>
+<main>
+<header><div><div class="eyebrow">CAPTAIN OF INDUSTRY</div><h1>官网蓝图对照测试</h1></div><div class="muted" id="build"></div></header>
+<div id="stats"></div>
+<div class="line bar"><nav id="tabs"></nav><nav><small id="count"></small>
+<select id="version" aria-label="原图版本"></select>
+<select id="current" aria-label="修订范围"><option value="all">含历史修订</option><option value="latest">只看当前修订</option><option value="history">只看历史修订</option></select>
+<select id="result" aria-label="对照结果"></select>
+<input id="search" placeholder="搜索作品、编号、物料" aria-label="搜索"></nav></div>
+<div class="grid">
+<div class="panel" id="list"></div>
+<div class="panel" id="detail"></div>
+</div>
+<footer id="foot"></footer>
+</main>
+<dialog><div class="line"><strong id="caption"></strong><button onclick="this.closest('dialog').close()">关闭</button></div><canvas></canvas></dialog>
+<script type="application/json" id="archive"><!-- DATA --></script>
+<script>
+"use strict"
+const $=q=>document.querySelector(q), data=JSON.parse($('#archive').textContent)
+const entries=Object.entries(data.samples).reverse()
+const all=entries.map(([id,s])=>({id,s,tests:s.cases.filter(c=>c.mode!=='section')}))
+const parts=entries.flatMap(([id,s])=>s.cases.filter(c=>c.mode==='section').map(c=>({id,s,tests:[c]})))
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const area=v=>v?v[0]*v[1]:0, num=n=>n.toLocaleString('en-US'), dim=v=>v?v.join('×'):'—'
+const size=v=>v?dim(v)+' · '+num(area(v))+' 格':'未生成'
+const percentage=c=>c?.change==null?'—':(c.change>0?'+':'')+c.change.toFixed(1)+'%'
+const comparison=c=>{
+ if(c?.status!=='参考')return ''
+ const delta=area(c.xy)-area(c.human)||Math.abs(c.xy[0]-c.xy[1])-Math.abs(c.human[0]-c.human[1])
+ return delta<0?'算法更小':delta>0?'人类更小':'持平'
+}
+const tag=c=>c?.mode==='pipe'?'直管参考':c?.mode==='section'?'生产段':'共仓参考'
+const pick=t=>t.find(c=>c.xy&&c.status!=='不计分')||t[0]
+const title=row=>row.tests[0]?.mode==='section'?data.labels[row.tests[0].mid]:row.s.label
+const colors=['#7399be','#f3bb63','#55d5bd','#ee9564','#d0a7f8']
+const versions=[...new Set(all.map(r=>r.s.version||data.game))].sort()
+const versionName=data.series?data.series+' – '+data.game:data.game
+document.title='COI '+versionName+' · 官网蓝图对照'
+$('.eyebrow').textContent='CAPTAIN OF INDUSTRY / '+versionName
+$('#build').textContent='测量版本 '+data.game+'　/　Steam Build '+data.build
+const options=(list)=>list.map(([value,label])=>'<option value="'+esc(value)+'">'+esc(label)+'</option>').join('')
+$('#version').innerHTML=options([['all','全部版本'],...(data.series?[['series',data.series+' 全系列']]:[]),
+ ...versions.map(v=>[v,v===data.series?v+' 无后缀':v])])
+if(data.series){
+ $('#version').value='all'
+ $('#current').value='latest'
+ all.sort((a,b)=>Number(!!pick(b.tests)?.xy)-Number(!!pick(a.tests)?.xy))
+}else $('#version').hidden=true
+const rateKeys=c=>[...Object.keys(c.request.external_supply),...Object.keys(c.outputs),c.mid].filter(Boolean)
+const text=r=>[r.id,r.s.name,r.s.label,r.s.source.title,r.s.source.author,title(r),
+ ...(r.tests[0]?.mode==='section'?r.tests:r.s.cases).flatMap(c=>rateKeys(c).map(k=>k+' '+data.labels[k]))].join(' ').toLowerCase()
+for(const row of [...all,...parts])row.text=text(row)
+function summarize(samples,sections){
+ const sources=samples.map(x=>x.s.source), grouped=mode=>samples.flatMap(r=>r.tests.filter(c=>c.mode===mode))
+ const full=grouped('full')
+ const count=(tests,status)=>tests.filter(c=>c.status===status).length
+ const tests=sections.map(x=>x.tests[0])
+ const wins=count(tests,'胜'),ties=count(tests,'平'),losses=count(tests,'负')
+ const stats=[['蓝图记录',num(samples.length)+' <span>张</span>',new Set(sources.map(s=>s.id)).size+' 件作品 · '+new Set(sources.map(s=>s.version)).size+' 个修订'],
+ ['完整测量 XY',num(samples.filter(x=>x.s.human).length)+' <span>/ '+num(samples.length)+' 张</span>','当前 '+sources.filter(s=>s.current).length+' 张 · 历史 '+sources.filter(s=>!s.current).length+' 张'],
+ ['整厂共仓通过',count(full,'参考')+' <span>/ '+full.length+' 张已建模</span>',['算法更小','持平','人类更小'].map(v=>v+' '+full.filter(c=>comparison(c)===v).length).join(' · ')],
+ [bestOnly?'每个请求对人类最佳':'生产段同条件对照','<em class="good">'+wins+' 胜</em> <span>'+ties+' 平　'+losses+' 负</span>',new Set(tests.map(c=>c.job)).size+' 个请求 · 未出码 '+count(tests,'未出码')+' · 不计分 '+count(tests,'不计分')]]
+ $('#stats').innerHTML=stats.map(([n,v,k])=>'<div class="stat"><p>'+n+'</p><b>'+v+'</b><p>'+k+'</p></div>').join('')
+}
+let isPart=false,bestOnly=false
+function strongest(sections){
+ const best=new Map()
+ for(const row of sections){
+   const {job,human:a}=row.tests[0], b=best.get(job)?.tests[0].human
+   if(!b||area(a)<area(b)||(area(a)===area(b)&&Math.abs(a[0]-a[1])<Math.abs(b[0]-b[1])))best.set(job,row)
+ }
+ return [...best.values()]
+}
+function measure(v){
+ return v?dim(v)+'<span class="sub">'+num(area(v))+' 格</span>':'—'
+}
+function refresh(){
+ const q=$('#search').value.trim().toLowerCase(),ver=$('#version').value, cur=$('#current').value
+ const status=$('#result').value
+ const subset=r=>(cur==='all'||r.s.source.current===(cur==='latest'))&&
+   (ver==='all'||(ver==='series'?(r.s.version||data.game).startsWith(data.series):(r.s.version||data.game)===ver))
+ const samples=all.filter(subset), sections=parts.filter(subset), best=strongest(sections)
+ summarize(samples,bestOnly?best:sections)
+ const choose=r=>!isPart&&status!=='all'?r.tests.find(c=>c.mode===(status==='pipe'?'pipe':'full')):pick(r.tests)
+ const rows=(bestOnly?best:isPart?sections:samples).filter(r=>{
+   if(/^\d+\.\d+$/.test(q)?r.id!==q:!r.text.includes(q))return false
+   if(status==='all')return true
+   const c=choose(r)
+   if(!isPart&&comparison(c)===status)return true
+   return status==='pipe'?!!c:(c?.status||'未建模')===status
+ })
+ const active=bestOnly?2:isPart?1:0
+ $('#tabs').innerHTML=['整张蓝图 · '+num(samples.length),'两段生产 · '+num(sections.length),'对人类最佳 · '+num(best.length)].map((t,i)=>'<button class="'+(i===active?'active':'')+'">'+t+'</button>').join('')
+ $('#tabs').querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{isPart=i!==0;bestOnly=i===2;resetStatus();refresh()})
+ $('#count').textContent='显示 '+num(rows.length)+' 条'
+ $('#list').innerHTML='<table><thead><tr><th>'+(isPart?'中间物料':'作品 / 子图')+'</th><th>人类</th><th>算法</th><th>面积变化</th></tr></thead><tbody>'+rows.map((r,i)=>{
+   const c=choose(r),who=r.s.source.current?'':' · 历史'
+   const result=!c?'未建模':c.status==='参考'?(c.mode==='pipe'?'直管复核':comparison(c)):c.status
+   return '<tr tabindex="0" data-i="'+i+'"><td><span>'+esc(title(r))+'</span><span class="sub">'+esc(r.id+who)+' · '+esc(result)+'</span></td><td>'+measure(c?.human||r.s.human)+'</td><td>'+measure(c?.xy)+(c&&'previous' in c?'<span class="sub">旧版 '+(c.previous?num(area(c.previous)):'未出码')+'</span>':'')+'</td><td class="'+(c?.change<0?'good':c?.change>0?'bad':'muted')+'">'+percentage(c)+'</td></tr>'
+ }).join('')+'</tbody></table>'
+ function select(i){
+   $('#list').querySelectorAll('tr[data-i]').forEach(t=>t.classList.toggle('selected',+t.dataset.i===i))
+   show(rows[i],choose(rows[i]))
+ }
+ $('#list').querySelectorAll('tr[data-i]').forEach(t=>{t.onclick=()=>select(+t.dataset.i);t.onkeydown=e=>{if(e.key==='Enter')t.click()}})
+ $('#list').scrollTop=0
+ if(rows.length) select(0)
+ else $('#detail').textContent='没有匹配的样本'
+}
+function resetStatus(){
+ const results=isPart?[['胜','胜'],['平','平'],['负','负']]:[['参考','整厂已出码'],['算法更小','算法更小'],['持平','持平'],['人类更小','人类更小'],['pipe','直管复核'],['未建模','未建模']]
+ $('#result').innerHTML=options([['all','全部结果'],...results,['未出码',isPart?'未出码':'共仓未出码'],['不计分','不计分']])
+}
+function draw(canvas,shape,caption,big=false){
+ const w=shape.size[0],h=shape.size[1]
+ canvas.width=big?2200:960
+ canvas.height=big?Math.min(1560,Math.max(430,w?2200*h/w:960)):735
+ const scale=Math.min((canvas.width-42)/w,(canvas.height-42)/h),x0=(canvas.width-w*scale)/2,y0=(canvas.height-h*scale)/2
+ const ctx=canvas.getContext('2d'),labels=new Map()
+ ctx.fillStyle='#0b131c';ctx.fillRect(0,0,canvas.width,canvas.height)
+ ctx.fillStyle='#172534';ctx.fillRect(x0,y0,w*scale,h*scale)
+ for(const [index,label,runs] of shape.rows){
+   ctx.fillStyle=colors[index]
+   for(let j=0;j<runs.length;j+=3){
+     const x=runs[j],y=runs[j+1],n=runs[j+2]
+     ctx.fillRect(x0+x*scale,y0+y*scale,n*scale,scale+.15)
+     for(let i=0;i<n;i++) labels.set(y*w+x+i,label)
+   }
+ }
+ if(scale>=6){
+   ctx.strokeStyle='#06132534';ctx.lineWidth=1;ctx.beginPath()
+   for(let i=0;i<=w;i++){ctx.moveTo(x0+i*scale,y0);ctx.lineTo(x0+i*scale,y0+h*scale)}
+   for(let i=0;i<=h;i++){ctx.moveTo(x0,y0+i*scale);ctx.lineTo(x0+w*scale,y0+i*scale)}
+   ctx.stroke()
+ }
+ canvas.onmousemove=e=>{
+   const rect=canvas.getBoundingClientRect(),x=Math.floor(((e.clientX-rect.left)*canvas.width/rect.width-x0)/scale),y=Math.floor(((e.clientY-rect.top)*canvas.height/rect.height-y0)/scale)
+   canvas.title=x>=0&&x<w&&y>=0&&y<h?(labels.get(y*w+x)||'空地')+' · '+x+', '+y:'点击放大'
+ }
+ canvas.onclick=()=>{
+   const modal=$('dialog')
+   if(big)return modal.close()
+   $('#caption').textContent=caption+'　'+size(shape.size)
+   draw($('dialog canvas'),shape,caption,true);modal.showModal()
+ }
+}
+const flow=(title,rates)=>'<div class="flow"><h3>'+title+' <small>每 60 秒</small></h3>'+Object.entries(rates).map(([key,v])=>'<div><span>'+esc(data.labels[key])+'</span><b>'+Number(v.toFixed(4))+'</b></div>').join('')+'</div>'
+function show(row,c){
+ const {s,tests}=row, src=s.source, drawing=data.images[c?.drawing||s.drawing], generated=c&&data.algorithms[c.job]
+ const sections=s.cases.filter(v=>v.mode==='section').length
+ const related=sections?'<button id="related">'+(isPart?'查看整图':'查看本图 '+sections+' 个生产段')+'</button>':''
+ const info=isPart?(bestOnly?'在选定版本和修订内，每种请求只取人类面积最小的一段，同面积选长宽最接近的。':'')+'只比较相同工序的满载设备和内部实线，不含厂界仓库。原厂可能把其他设备穿插在这块区域里。':s.note
+ const history=c&&'previous' in c?'<br>上一版 '+(c.previous?size(c.previous):'未出码')+'　·　'+esc(comparison(c)||c.status)+(c.direct?.length?'　·　直管 '+c.direct.map(m=>esc(data.labels[m])).join('、'):''):''
+ const explanation=c?.error?'<br><span class="bad">'+esc(c.error)+'</span>':''
+ const frames=['人类原图','算法生成'].map((t,i)=>'<figure><figcaption><strong>'+t+'</strong><small>'+(i?size(c?.xy):drawing?(s.projection&&!isPart?'仅轨迹与设备 · ':'')+size(drawing.size):'未完整测量')+'</small></figcaption><div class="stage">'+((i?generated:drawing)?'<canvas aria-label="'+t+'"></canvas>':'<span class="muted">'+(!i?'占格数据不完整':c?'未出码':'暂无独立生产工况')+'</span>')+'</div></figure>').join('')
+ const buttons=tests.map((v,i)=>'<button class="'+(v===c?'active':'')+'" data-test="'+i+'">'+(v.mode==='full'?'共仓':v.mode==='extra'?'共仓补测':v.mode==='pipe'?'直管':'生产段')+' · T'+v.request.preferences.transport_tier+'</button>').join('')
+ const url=src.url.startsWith('https://coigame.com/Blueprint/')?src.url:'#'
+ $('#detail').innerHTML='<div class="line"><h2>'+esc(title(row))+'</h2><strong class="'+(c?.change<0?'good':'bad')+'">'+(c?.change!=null?'面积 '+percentage(c):'')+'</strong></div>'+
+ '<p class="meta muted"><a target="_blank" rel="noopener" href="'+esc(url)+'">'+esc(src.title)+'</a>　'+esc(src.author)+'　'+esc(row.id)+'　原图 '+esc(s.version||data.game)+'　'+esc(src.date.slice(0,10))+(src.current?'':' · 历史修订')+'</p>'+
+ '<div class="actions">'+buttons+related+'</div><div id="note">'+esc(info)+history+explanation+(c?'<div class="sub">'+esc(c.status)+' · 搜索预算 '+num(c.request.layout_iterations)+' · '+esc(c.job)+'</div>':'')+'</div>'+
+ '<div class="drawings">'+frames+'</div><div class="legend">'+['设备','仓库','管道','其他运输','物流节点'].map((x,i)=>'<span><i style="background:'+colors[i]+'"></i>'+x+'</span>').join('')+'<span>独立缩放，点击放大</span></div>'+
+ (c?'<div class="flows">'+flow('外供',c.request.external_supply)+flow('净产出',c.outputs)+'</div>':'')+
+ (generated?'<div class="actions"><button class="primary" id="copy">复制算法蓝图码</button><button id="download">保存蓝图码</button><small>'+tag(c)+' · 原版 SDK 已读回</small></div>':'')+
+ (isPart?'<p class="sub">'+esc(Object.entries(c.counts).map(([k,v])=>k+' × '+v).join('　'))+'</p>':'')
+ $('#detail').querySelectorAll('[data-test]').forEach(b=>b.onclick=()=>show(row,tests[+b.dataset.test]))
+ if(related)$('#related').onclick=()=>{$('#search').value=row.id;isPart=!isPart;bestOnly=false;resetStatus();refresh()}
+ if(drawing)draw($('figure:first-child canvas'),drawing,'人类原图')
+ if(generated){
+   draw($('figure:last-child canvas'),generated,'算法生成')
+   const code=data.codes[c.job]
+   $('#copy').onclick=async e=>{
+     try{await navigator.clipboard.writeText(code);e.target.textContent='已复制'}
+     catch{const txt=document.createElement('textarea');txt.value=code;$('#detail').append(txt);txt.select();e.target.textContent='请按 Ctrl+C'}
+   }
+   $('#download').onclick=()=>{
+     const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([code],{type:'text/plain'}))
+     link.download='COI-'+row.id+'-'+c.job+'.txt';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),2000)
+   }
+ }
+}
+const scope=data.downloaded===data.revisions?'完整下载':'自 '+esc(data.since||'2026-11-01')+' 起下载'
+$('#foot').innerHTML='<p>扫描官网 '+num(data.works)+' 件作品、'+num(data.revisions)+' 个公开修订。'+scope+' '+num(data.downloaded)+' 个修订，递归核验 '+num(data.checked)+' 张子图的版本。按修订编号和从零开始的子图序号标识，历史修订单列。上方统计随版本和修订范围变化。多次修订中沿用的子图会重复计数，同一请求只求解一次。</p>'+
+ '<p>原图和生成图统一按本机 '+esc(data.game)+' 规则复测，历史版本的实际占格可能不同。图中显示所有高度的 XY 投影，含设备、仓库、烟囱和实际运输，不计地面装饰、贴花及外接示意线。先比面积，再比两边之差。负值表示算法更小。整图列表优先显示同运输等级的共仓结果，蒸汽和外供废气按吞吐分管，其余实物共仓，余废气接烟囱。直管复核保留上一批对照的请求编号，不重复计入整厂数。厂界与仓储策略存在差异，整厂面积仅供参考。</p>'+
+ '<p>生产段按额定流量、相同配方和台数比较。地形、海岸、可扩建性和全厂共享走廊不在生产段评分中。共 '+data.jobs+' 个独立请求、'+Object.keys(data.codes).length+' 份生成码。SDK 读回不保证实机可放置或长期满产。数据来源为 <a href="https://coigame.com/Blueprints">COI 官网蓝图中心</a>。原图作者见各条目，按 <a href="https://coigame.com/Legal/Content-License">CC BY 4.0</a> 分享。投影和算法对照为本地新增。</p>'
+resetStatus()
+if(data.series)$('#result').value='参考'
+$('#search').oninput=$('#current').onchange=$('#version').onchange=$('#result').onchange=refresh
+refresh()
+</script>
+</html>

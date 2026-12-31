@@ -98,8 +98,12 @@ class NativeLayoutTests(unittest.TestCase):
         blueprint = result["blueprint"]
         sink, source = blueprint["entities"]
         self.assertEqual((sink["prototype"], source["prototype"]), ("sink", "source"))
-        self.assertEqual(source["position"], [2, 2, 0])
-        self.assertEqual(sink["position"], [7, 4, 0])
+        self.assertEqual(result["footprint"], {
+            "x": 0, "y": 0, "width": 7, "length": 5, "area": 35, "machine_area": 27, "route_length": 4,
+        })
+        self.assertTrue(blueprint["metadata"]["search"]["area_proven"])
+        self.assertEqual(source["position"], [0, 0, 0])
+        self.assertEqual(sink["position"], [4, 0, 0])
         self.assertEqual(
             [(p["id"], p["offset"], p["direction"]) for p in sink["ports"] + source["ports"]],
             [("in:Water@W", [0, 1, 0], 3), ("out:B@N", [1, 0, 0], 0),
@@ -108,7 +112,7 @@ class NativeLayoutTests(unittest.TestCase):
         line = blueprint["connections"][0]
         self.assertEqual((line["source_entity"], line["target_entity"]), (source["id"], sink["id"]))
         self.assertEqual((line["transport"], line["capacity"], line["flow"]), ("PipeT3", 450, 80))
-        self.assertEqual(line["path"], [[4, 5, 0], [5, 5, 0], [6, 5, 0], [7, 5, 0]])
+        self.assertEqual(line["path"], [[2, 3, 0], [3, 3, 0], [3, 2, 0], [3, 1, 0], [4, 1, 0]])
         prefix, encoded = code.split(":", 1)
         self.assertEqual(int(prefix[1:]), len(encoded))
         reader = LibraryReader(gzip.decompress(base64.b64decode(encoded)))
@@ -130,19 +134,125 @@ class NativeLayoutTests(unittest.TestCase):
         self.assertEqual(sink_recipes, {"Recipes": ["native@sink"]})
         source_anchor = LibraryReader(source_blobs["Transform"]).point()
         sink_anchor = LibraryReader(sink_blobs["Transform"]).point()
-        self.assertEqual(source_anchor, (4, 8, 0))
-        self.assertEqual(sink_anchor, (8, 5, 0))
+        self.assertEqual(source_anchor, (2, 10, 0))
+        self.assertEqual(sink_anchor, (5, 9, 0))
         # 原版端口相对锚点为 (0,-2,0) 和 (-1,1,0)，运输朝端点方向为西和东。
         source_port = (source_anchor[0], source_anchor[1] - 2, source_anchor[2])
         sink_port = (sink_anchor[0] - 1, sink_anchor[1] + 1, sink_anchor[2])
         trajectory = LibraryReader(entities["PipeT3"][1]["Trajectory"])
         self.assertEqual((trajectory.point(), trajectory.point()), ((-1, 0, 0), (1, 0, 0)))
         cells = [trajectory.point() for _ in range(trajectory.unsigned())]
-        self.assertEqual(cells, [(5, 6, 0), (6, 6, 0)])
+        self.assertEqual(cells, [(3, 8, 0), (3, 10, 0)])
         self.assertEqual(source_port, (cells[0][0] - 1, cells[0][1], cells[0][2]))
         self.assertEqual(sink_port, (cells[-1][0] + 1, cells[-1][1], cells[-1][2]))
         self.assertNotIn(source_port, cells)
         self.assertNotIn(sink_port, cells)
+
+    def test_auto_size_removes_both_default_limits_and_crops_the_export(self):
+        request = native_request()
+        del request["rectangle"]
+        request["targets"] = {"Water": 17*80}
+        result = generate_from_dict(request)
+        self.assertIsNotNone(result["blueprint_code"], result["blueprint_code_diagnostics"])
+        blueprint = result["blueprint"]
+        self.assertEqual((blueprint["width"], blueprint["length"]), (3, 85))
+        self.assertEqual(result["footprint"]["area"], 255)
+        self.assertTrue(blueprint["metadata"]["search"]["area_proven"])
+        bloated = Blueprint.from_dict(blueprint)
+        bloated.width += 1
+        with self.assertRaisesRegex(BlueprintCodeError, "包围盒"):
+            encode_blueprint(bloated, PlanningRequest.from_dict(request))
+
+    def test_equal_area_prefers_the_square_layout_for_two_and_four_devices(self):
+        request = native_request()
+        del request["rectangle"]
+        source = request["rules"]["prototype_snapshot"]["machines"]["source"]
+        rotation, = source["rotations"]
+        rotation.update(l=0, r=0, b=0, t=1, cells=[[0, 0], [0, 1]])
+        rotation["ports"][0].update(x=0, y=0)
+        opposite = dict(rotation, rot=2, ports=[dict(rotation["ports"][0], dx=-1)])
+        source["rotations"].append(opposite)
+        for count, expected in ((2, (2, 2)), (4, (2, 4))):
+            request["targets"] = {"Water": count*80}
+            result = generate_from_dict(request)
+            self.assertIsNotNone(result["blueprint_code"], result["blueprint_code_diagnostics"])
+            self.assertEqual((result["footprint"]["width"], result["footprint"]["length"]), expected)
+
+    def test_parallel_machines_match_per_lane_flow_and_recheck_power(self):
+        request = native_request()
+        request["targets"] = {"B": 2}
+        request["rules"]["machines"][0]["power"] = 10
+        request["rules"]["recipes"][0]["outputs"]["Water"] = 160
+        request["rectangle"] = [16, 16, 1]
+        result = generate_from_dict(request)
+        self.assertIsNotNone(result["blueprint_code"], result)
+        self.assertEqual(result["plan"]["machines_by_type"], {"source": 2, "sink": 2})
+        self.assertEqual(result["plan"]["resource_usage"]["power"], 20)
+        self.assertEqual(result["plan"]["net_outputs"], {"B": 2, "C": 4})
+        self.assertEqual([line["flow"] for line in result["blueprint"]["connections"]], [80, 80])
+        request.update(budget_mode="strict", budget={"power": 15})
+        limited = generate_from_dict(request)
+        self.assertIsNone(limited["blueprint_code"])
+        self.assertIn("独立端口", limited["blueprint_code_diagnostics"][0])
+
+    def test_exclusive_binding_and_single_cell_trajectory(self):
+        request = native_request()
+        sink = request["rules"]["prototype_snapshot"]["machines"]["sink"]
+        ports = sink["rotations"][0]["ports"]
+        ports[1]["y"] = -1
+        ports.append(dict(ports[1], name="W2", y=2))
+        sink["recipes"]["native@sink"]["inputs"] = {"Water": ["W", "W2"], "D": ["W2"]}
+        request["rules"]["product_shapes"]["D"] = "Pipe"
+        request["rules"]["recipes"][1]["inputs"]["D"] = 1
+        request["external_supply"] = {"D": 1}
+        request["rectangle"] = [7, 5, 1]
+        result = generate_from_dict(request)
+        self.assertIsNotNone(result["blueprint_code"], result)
+        line, = result["blueprint"]["connections"]
+        self.assertEqual(line["target_port"], "in:Water@W")
+        self.assertEqual(len(line["path"]), 3)
+        self.assertEqual(result["footprint"]["route_length"], 2)
+        sink["recipes"]["native@sink"]["inputs"]["D"] = ["W"]
+        sink["recipes"]["native@sink"]["inputs"]["Water"] = ["W"]
+        blocked = generate_from_dict(request)
+        self.assertIsNone(blocked["blueprint_code"])
+        self.assertIn("独立端口", blocked["blueprint_code_diagnostics"][0])
+
+    def test_tampered_native_missing_flow_crossing_and_route_are_rejected(self):
+        from coi_blueprint.geometry import GeometryValidator
+        from copy import deepcopy
+
+        request = native_request()
+        result = generate_from_dict(request)
+        blueprint = Blueprint.from_dict(result["blueprint"])
+        line, = blueprint.connections
+        duplicate = deepcopy(line)
+        duplicate.id = "line-2"
+        blueprint.connections.append(duplicate)
+        codes = {problem.code for problem in GeometryValidator().validate(blueprint).issues}
+        self.assertTrue({"route_overlap", "port_reused"} <= codes)
+        parsed = PlanningRequest.from_dict(request)
+        blueprint.connections.clear()
+        with self.assertRaisesRegex(BlueprintCodeError, "线路数量"):
+            encode_blueprint(blueprint, parsed)
+        blueprint.connections.append(line)
+        line.flow = 1
+        with self.assertRaisesRegex(BlueprintCodeError, "流量"):
+            encode_blueprint(blueprint, parsed)
+        line.flow = 80
+        line.path.pop(2)
+        with self.assertRaisesRegex(BlueprintCodeError, "逐格"):
+            encode_blueprint(blueprint, parsed)
+
+    def test_budget_must_be_positive_and_does_not_fake_a_solution(self):
+        for invalid in (0, -1, 1.2, True, "100"):
+            with self.assertRaisesRegex(ValueError, "layout_iterations"):
+                generate_from_dict(dict(native_request(), layout_iterations=invalid))
+        result = generate_from_dict(dict(native_request(), layout_iterations=1))
+        self.assertIsNone(result["blueprint_code"])
+        self.assertFalse(result["report"]["valid"])
+        self.assertIsNone(result["footprint"])
+        self.assertIn("搜索预算", result["blueprint_code_diagnostics"][0])
 
     def test_explicit_tier_and_alias_control_the_same_prototype_and_capacity(self):
         request = native_request()
