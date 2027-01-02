@@ -30,6 +30,7 @@ async function openSynthetic(page: Page) {
 test('生产网络、地块和物料表使用同一份方案', async ({ page }) => {
   await openSynthetic(page)
   await expect(page.getByLabel('运输等级')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: '仓库优先级' })).toHaveCount(0)
   await expect(stats(page)).toContainText('6 台')
   await expect(stats(page)).toContainText('3 条')
   await expectFit(page, 1)
@@ -127,6 +128,120 @@ const catalog: Catalog = {
 async function serveCatalog(page: Page, data = catalog) {
   await page.route('**/catalog?data=coi', route => route.fulfill({ json: data }))
 }
+
+test('刷新恢复未提交的多目标、外供、配方和计算次数，恢复示例会清空草稿', async ({ page }) => {
+  await serveCatalog(page)
+  await page.goto('/?data=coi')
+  await expect(button(page, '仅规划生产')).toBeEnabled()
+  await page.getByLabel('压片目标净产量').fill('8.5')
+  await page.getByLabel('成品目标净产量').fill('2')
+  await page.getByLabel('原料外供上限').fill('0')
+  await page.getByLabel('压片配方', { exact: true }).selectOption('slow')
+  await page.getByLabel('计算次数').selectOption('3000')
+  const restored = page.waitForRequest('**/generate')
+  await page.reload()
+  expect((await restored).postDataJSON()).toMatchObject({
+    targets: { part: 8.5, final: 2 }, external_supply: { raw: 0 },
+    locked_recipes: { part: 'slow' }, layout_iterations: 3000,
+  })
+  await expect(page.getByLabel('压片目标净产量')).toHaveValue('8.5')
+  await expect(page.getByLabel('成品目标净产量')).toHaveValue('2')
+  await expect(page.getByLabel('原料外供上限')).toHaveValue('0')
+  await expect(page.getByLabel('压片配方', { exact: true })).toHaveValue('slow')
+  await expect(page.getByLabel('计算次数')).toHaveValue('3000')
+  await button(page, '恢复示例目标').click()
+  await expect(page.getByLabel('压片目标净产量')).toHaveValue('6')
+  const reset = page.waitForRequest('**/generate')
+  await page.reload()
+  expect((await reset).postDataJSON()).toMatchObject({
+    targets: { part: 6, final: 1 }, external_supply: { raw: 10 }, locked_recipes: {}, layout_iterations: 30000,
+  })
+})
+
+test('刷新保留删减后的目标和未填完的数量，规则包之间相互隔离', async ({ page }) => {
+  let current = catalog
+  await page.route('**/catalog?data=coi', route => route.fulfill({ json: current }))
+  await page.goto('/?data=coi')
+  await expect(button(page, '仅规划生产')).toBeEnabled()
+  await button(page, '移除压片目标').click()
+  await button(page, '移除原料外供').click()
+  await page.getByLabel('成品目标净产量').fill('')
+  await openSynthetic(page)
+  current = { ...catalog, rule_package: 'other-rules' }
+  await page.goto('/?data=coi')
+  await expect(page.getByLabel('压片目标净产量')).toHaveValue('6')
+  current = catalog
+  await page.reload()
+  await expect(page.getByLabel('成品目标净产量')).toHaveValue('')
+  await expect(page.getByLabel('压片目标净产量')).toHaveCount(0)
+  await expect(page.getByLabel('原料外供上限')).toHaveCount(0)
+  await page.getByLabel('成品目标净产量').fill('3')
+  const restored = page.waitForRequest('**/generate')
+  await page.reload()
+  const request = (await restored).postDataJSON()
+  expect(request.targets).toEqual({ final: 3 })
+  expect(request.external_supply).toEqual({})
+})
+
+test('草稿损坏或浏览器禁用存储时仍能编辑和规划', async ({ page }) => {
+  await serveCatalog(page)
+  await page.goto('/?data=coi')
+  await expect(button(page, '仅规划生产')).toBeEnabled()
+  await page.getByLabel('压片目标净产量').fill('9')
+  await page.evaluate(() => localStorage.setItem(localStorage.key(0)!, '{'))
+  await page.reload()
+  await expect(page.getByLabel('压片目标净产量')).toHaveValue('6')
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('禁用', 'SecurityError') } })
+  })
+  await page.reload()
+  await expect(button(page, '仅规划生产')).toBeEnabled()
+  await page.getByLabel('压片目标净产量').fill('5')
+  await expect(page.getByText(/浏览器未能保存更改/)).toBeVisible()
+  expect((await planRequest(page)).targets).toEqual({ part: 5, final: 1 })
+})
+
+test('发电功率按 kW 显示，燃料按周期折算每分钟用量', async ({ page }) => {
+  const power = 'Product_Virtual_Electricity'
+  const generators = [{ id: 'gen', machine: 'press1', name: '柴油发电', cycle_seconds: 20,
+    inputs: { raw: 1 }, outputs: { [power]: 800 } }]
+  await serveCatalog(page, {
+    ...catalog, recipes: generators, products: [{ id: power, name: '电力' }, { id: 'raw', name: '柴油' }],
+    request: { ...catalog.request, rules: { machines, recipes: generators } },
+    defaults: { targets: [{ id: power, rate: '800' }], supply: [{ id: 'raw', rate: '3' }] },
+  })
+  await page.goto('/?data=coi')
+  await expect(page.locator('.goal-rate').first()).toContainText('计划发电功率')
+  await expect(page.locator('.goal-rate').first()).toContainText('800 kW')
+  await expect(page.locator('.goal-rate').last()).toContainText('3 / 分钟')
+  await button(page, '手动选择配方').click()
+  await expect(page.locator('.recipe-card')).toContainText('800 kW')
+})
+
+test('外供只抵扣需求，不能让使用指定原料的慢速配方优先', async ({ page }) => {
+  const variants = recipes.map(r => r.id === 'fast' ? { ...r, inputs: { other: 20 } } : r)
+  await serveCatalog(page, {
+    ...catalog, recipes: variants, products: [...catalog.products, { id: 'other', name: '另一种原料' }],
+    request: { ...catalog.request, rules: { machines, recipes: variants }, auto_external_materials: ['other'] },
+    defaults: { targets: [{ id: 'final', rate: '1' }],
+      supply: [{ id: 'raw', rate: '10' }, { id: 'part', rate: '4' }] },
+  })
+  const generated = page.waitForResponse('**/generate')
+  await page.goto('/?data=coi')
+  const initial: Result = await (await generated).json()
+  expect(initial.plan?.external_inputs).toEqual({ part: 4 })
+  await expect(page.getByText(/外供不影响配方排序/)).toBeVisible()
+  const choice = page.getByLabel('压片配方', { exact: true })
+  await expect(choice).toHaveCount(0)
+  await page.getByLabel('压片外供上限').fill('2')
+  const planned = page.waitForResponse('**/plan')
+  await button(page, '仅规划生产').click()
+  const response = await planned
+  expect(response.request().postDataJSON().locked_recipes).toEqual({})
+  expect((await response.json()).external_inputs).toEqual({ part: 2, other: 2 })
+  await expect(choice).toHaveValue('fast')
+  await expect(page.getByText('当前方案未用到该输入')).toBeVisible()
+})
 
 test('手动选中间品配方，修改上限后保留锁定，能恢复自动', async ({ page }) => {
   await serveCatalog(page, { ...catalog, defaults: {
@@ -228,6 +343,8 @@ test('紧凑搜索显示真实占地与预算，支持一键复制，修改配�
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await serveCode(page, result => {
     result.footprint = { x: 2, y: 1, width: 12, length: 5, area: 60, machine_area: 36, route_length: 7 }
+    result.surface = { prototype: 'DefaultConcrete_TerrainSurface', x: 2, y: result.blueprint!.length - 6,
+      width: 14, length: 7, area: 98 }
     result.blueprint!.metadata = {
       layout_mode: 'native_snapshot',
       search: { method: '模拟退火', iterations: 1550, feasible: 321, area_proven: false },
@@ -245,6 +362,7 @@ test('紧凑搜索显示真实占地与预算，支持一键复制，修改配�
   }
   const outline = page.locator('.blueprint-footprint')
   await expect(outline).toHaveAttribute('transform', 'translate(2 1)')
+  await expect(page.locator('.blueprint-surface')).toHaveAttribute('transform', 'translate(1 0)')
   await expect(outline.locator('rect').first()).toHaveAttribute('width', '12')
   const copy = button(page, '复制游戏蓝图码')
   await copy.click()
@@ -516,6 +634,7 @@ test('同料共仓只显示一张物料卡，双口均摊总流量', async ({ pa
     }]
     blueprint!.connections = []
     result.footprint = { x: 0, y: 0, width: 5, length: 5, area: 25, machine_area: 25, route_length: 0 }
+    result.storage_logistics = { store: { role: 'inputs', priority: 9, percent: 100 } }
     plan!.external_inputs = { raw: 120 }
     plan!.net_outputs = {}
     result.report = { valid: true, issues: [] }
@@ -530,6 +649,7 @@ test('同料共仓只显示一张物料卡，双口均摊总流量', async ({ pa
   await page.getByRole('button', { name: /原料进料仓/ }).click()
   await expect(page.locator('.blueprint-inspector')).toContainText('厂外接口 2 个')
   await expect(page.locator('.blueprint-inspector')).toContainText('每口 60 / 分')
+  await expect(page.locator('.blueprint-inspector')).toContainText('卡车进料 · P9 · 补至 100%')
 })
 
 test('同侧外接物料卡按端口高度避让，虚线仍指向实际端口', async ({ page }) => {
@@ -714,6 +834,22 @@ async function openResearch(page: Page) {
 }
 
 const techCard = (page: Page, id: string) => page.locator('.tech-map [data-id="' + id + '"] .tech-card')
+
+test('刷新草稿先同步最新科技，不缓存存档信息和蓝图', async ({ page }) => {
+  let tech = ['Start', 'A']
+  await page.route('**/progress', route => route.fulfill({ json: syncedGame(tech) }))
+  await openResearch(page)
+  await page.getByLabel('压片目标净产量').fill('4')
+  const keys = await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem(localStorage.key(0)!)!)))
+  expect(keys.sort()).toEqual(['layoutIterations', 'lockedRecipes', 'supply', 'targets'])
+  tech = ['Start', 'B']
+  const restored = page.waitForRequest('**/generate')
+  await page.reload()
+  expect((await restored).postDataJSON()).toMatchObject({
+    targets: { part: 4, final: 1 }, progress: { completed_tech: tech },
+  })
+  await expect(button(page, '自动同步')).toHaveAttribute('aria-pressed', 'true')
+})
 
 test('机器与原始配方都解锁才可选，科技回退保留锁定并允许解除', async ({ page }) => {
   const devices = machines.map(m => m.id === 'press2' ? { ...m, tech: 'A' } : m)
@@ -936,6 +1072,11 @@ test('默认示例不可行才尝试其他示例，主动选择目标后不自�
   await expect(stats(page)).toContainText('规划不可行')
   await expect(page.getByLabel('面包目标净产量')).toHaveValue('24')
   expect(attempts).toEqual(['Product_Bread', 'Product_Cement', 'Product_Bread'])
+  attempts.length = 0
+  await page.reload()
+  await expect(stats(page)).toContainText('规划不可行')
+  await expect(page.getByLabel('面包目标净产量')).toHaveValue('24')
+  expect(attempts).toEqual(['Product_Bread'])
 })
 
 if (process.env.COI_LOCAL_INTEGRATION === '1') {
@@ -953,22 +1094,30 @@ if (process.env.COI_LOCAL_INTEGRATION === '1') {
     await page.route('**/progress', route => route.fulfill({ json: syncedGame(ids) }))
     const generated = page.waitForResponse('**/generate')
     await page.goto('/?data=coi')
-    const initial: Result = await (await generated).json()
+    const initialResponse = await generated
+    const initial: Result = await initialResponse.json()
     test.skip(!initial.blueprint?.metadata?.search, '本机未配置原型快照')
     await expect(stats(page)).toContainText('3 台')
     await expect(stats(page)).toContainText('缓冲仓 3 座')
     await expect(stats(page)).toContainText('连接 5 条')
     await expect(page.getByRole('button', { name: /小麦进料仓/ })).toHaveCount(1)
+    await expect(page.getByLabel(/仓优先级|仓库存阈值/)).toHaveCount(0)
+    expect(initialResponse.request().postDataJSON().preferences).not.toHaveProperty('storage_logistics')
+    const wheat = initial.blueprint!.entities.find(e => e.metadata?.stored_product === 'Product_Wheat')!
+    expect(initial.storage_logistics![wheat.id]).toEqual({ role: 'inputs', priority: 9, percent: 100 })
+    await page.getByRole('button', { name: /动物饲料出料仓/ }).click()
+    await expect(page.locator('.blueprint-inspector')).toContainText('副产物外运 · P8 · 运至 0%')
+    await button(page, '关闭设备详情').click()
     expect(initial.blueprint!.connections.filter(line => !line.source_entity.startsWith('buffer-')
       && !line.target_entity.startsWith('buffer-'))).toHaveLength(2)
     await expect(button(page, '复制游戏蓝图码')).toBeEnabled()
     await expect(page.locator('.blueprint-caption')).toContainText(initial.footprint!.area + ' 格')
-    const width = initial.footprint!.width + 1, length = initial.footprint!.length + 1
+    const width = initial.footprint!.width + 2, length = initial.footprint!.length + 2
     expect(initial.surface).toEqual({ prototype: 'DefaultConcrete_TerrainSurface',
       x: 0, y: 0, width, length, area: width * length })
     await expect(page.locator('.blueprint-caption')).toContainText('混凝土表面' + width + ' × ' + length)
     const ground = page.locator('.blueprint-surface')
-    await expect(ground).toHaveAttribute('transform', 'translate(0 -1)')
+    await expect(ground).toHaveAttribute('transform', 'translate(-1 -1)')
     await expect(ground.locator('rect').first()).toHaveAttribute('width', String(width))
     await expect(ground.locator('rect').first()).toHaveAttribute('height', String(length))
     await expect(page.locator('.blueprint-terminal')).toHaveCount(3)
@@ -1038,7 +1187,7 @@ test('导入游戏码可压缩、下载、回到原图并处理无效输入', as
       name: '合成流水线', source_version: '0.7.7', game_version: '0.8.9',
       before: { width: 10, length: 4, area: 40, entities: 3, connections: 2 },
       after: { width: 8, length: 4, area: 32, entities: 3, connections: 2 },
-      surface: { prototype: 'DefaultConcrete_TerrainSurface', x: 0, y: 0, width: 9, length: 5, area: 45 },
+      surface: { prototype: 'DefaultConcrete_TerrainSurface', x: 0, y: 0, width: 10, length: 6, area: 60 },
       moved: 1, routes: 1, warehouses: 2, blueprint_code: 'B4:CODE',
     } })
   })
@@ -1048,7 +1197,7 @@ test('导入游戏码可压缩、下载、回到原图并处理无效输入', as
   await input.fill('B4:TEST')
   await button(page, '压缩蓝图').click()
   await expect(page.getByText(/节省 8 格/)).toBeVisible()
-  await expect(page.getByText('混凝土表面 9 × 5 · 45 格')).toBeVisible()
+  await expect(page.getByText('混凝土表面 10 × 6 · 60 格')).toBeVisible()
   await expect(page.getByLabel('COI 游戏蓝图码', { exact: true })).toHaveValue('B4:CODE')
   const downloading = page.waitForEvent('download')
   await button(page, '下载蓝图码').click()

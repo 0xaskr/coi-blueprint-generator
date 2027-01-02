@@ -13,7 +13,7 @@ import { BlueprintMark } from './Icons'
 import { ResearchDialog } from './ResearchDialog'
 import { useResearchSync } from './research'
 import {
-  exportableCode, gameProgress, localizeDiagnostic, quickExamples, recipeInfo, setCatalog, solve,
+  exportableCode, gameProgress, loadDraft, localizeDiagnostic, quickExamples, recipeInfo, saveDraft, setCatalog, solve,
   type Catalog, type GameProgress, type Settings, type Result,
 } from './model'
 
@@ -88,7 +88,9 @@ function Calculation({ cancel }: { cancel: () => void }) {
 }
 
 function Workspace({ catalog, defaults, initialProgress }: WorkspaceProps) {
-  const [settings, setSettings] = useState(defaults)
+  const [draft] = useState(() => loadDraft(catalog, defaults))
+  const [settings, setSettings] = useState(draft ?? defaults)
+  const [saveFailed, setSaveFailed] = useState(false)
   const [result, setResult] = useState<Result>()
   const [busy, setBusy] = useState(true)
   const [stale, setStale] = useState(false)
@@ -99,6 +101,11 @@ function Workspace({ catalog, defaults, initialProgress }: WorkspaceProps) {
   const [revision, setRevision] = useState(0)
   const pending = useRef<AbortController>()
   const toggle = () => setExpanded(v => !v)
+
+  function edit(next: Settings) {
+    setSettings(next)
+    setSaveFailed(!saveDraft(catalog, next))
+  }
 
   function invalidate() {
     pending.current?.abort()
@@ -122,7 +129,7 @@ function Workspace({ catalog, defaults, initialProgress }: WorkspaceProps) {
     try {
       let next = await solve(config, mode, controller.signal)
       if (controller.signal.aborted) return
-      // 仅在启动或恢复示例时换用可行示例。同步、重新计算均保留玩家输入。
+      // 仅在没有草稿或主动恢复示例时尝试备选示例。
       if (example && config.completedTech && !next.plan?.feasible) {
         for (const { target, supply } of quickExamples()) {
           if (config.targets.some(row => row.id === target.id)) continue
@@ -150,9 +157,9 @@ function Workspace({ catalog, defaults, initialProgress }: WorkspaceProps) {
   }, [])
 
   useEffect(() => {
-    void run(defaults, 'generate', true)
+    void run(draft ?? defaults, 'generate', !draft)
     return () => pending.current?.abort()
-  }, [defaults, run])
+  }, [defaults, draft, run])
 
   useEffect(() => {
     const desktop = window.matchMedia('(min-width: 48rem)')
@@ -182,12 +189,13 @@ function Workspace({ catalog, defaults, initialProgress }: WorkspaceProps) {
     {nodes && research.visible && <ResearchDialog nodes={nodes} sync={research}/>}
     <Factory expanded={expanded} toggle={toggle}
       sidebar={<Sidebar settings={settings} plan={status ? undefined : plan} busy={busy} sync={research}
-        error={error}
-        onEdit={change => { invalidate(); setSettings({ ...settings, ...change }) }}
+        error={error} saveFailed={saveFailed}
+        onEdit={change => { invalidate(); edit({ ...settings, ...change }) }}
         onCancel={invalidate} onRun={mode => run(settings, mode)}
-        onExample={example => { setSettings(example); void run(example, 'generate') }}
+        onExample={example => { edit(example); void run(example, 'generate') }}
         onReset={() => {
           const next = { ...defaults, completedTech: settings.completedTech }
+          setSaveFailed(!saveDraft(catalog, null))
           setSettings(next)
           void run(next, 'generate', true)
         }} />}>
@@ -197,7 +205,8 @@ function Workspace({ catalog, defaults, initialProgress }: WorkspaceProps) {
         {plan && view === 'graph' &&
           <ReactFlowProvider><Graph plan={plan}/></ReactFlowProvider>}
         {view === 'layout' && blueprint && report && plan &&
-          <Layout blueprint={blueprint} report={report} plan={plan} footprint={footprint} surface={surface}/>}
+          <Layout blueprint={blueprint} report={report} plan={plan} footprint={footprint} surface={surface}
+            storageLogistics={result?.storage_logistics}/>}
         {plan && view === 'balance' && <Balance plan={plan}/>}
       </div>
       {(error || !status && (firstConflict || reason || detailsCount || unverified)) &&

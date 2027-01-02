@@ -124,8 +124,10 @@ class NativeLayoutTests(unittest.TestCase):
         self.assertTrue(original["blueprint_code"], original["blueprint_code_diagnostics"])
         self.assertEqual(original["plan"]["external_inputs"], {})
         self.assertEqual(original["plan"]["machines_by_type"], {"source": 1, "sink": 1})
-        for change in ({"external_supply": {"recovered": 1}},
-                       {"locked_recipes": {"B": "recycle"}}, {"disabled_recipes": ["z_producer@plan"]}):
+        supplied = generate_from_dict(dict(request, external_supply={"recovered": 1}))
+        self.assertEqual(supplied["plan"]["recipe_runs"], original["plan"]["recipe_runs"])
+        self.assertEqual(supplied["plan"]["external_inputs"], {})
+        for change in ({"locked_recipes": {"B": "recycle"}}, {"disabled_recipes": ["z_producer@plan"]}):
             with self.subTest(change=change):
                 result = generate_from_dict(dict(request, **change))
                 self.assertEqual(result["plan"]["external_inputs"], {"recovered": 1})
@@ -175,15 +177,15 @@ class NativeLayoutTests(unittest.TestCase):
         self.assertEqual(sink_recipes, {"Recipes": ["native@sink"]})
         source_anchor = LibraryReader(source_blobs["Transform"]).point()
         sink_anchor = LibraryReader(sink_blobs["Transform"]).point()
-        self.assertEqual(source_anchor, (2, 10, 0))
-        self.assertEqual(sink_anchor, (5, 9, 0))
+        self.assertEqual(source_anchor, (3, 11, 0))
+        self.assertEqual(sink_anchor, (6, 10, 0))
         # 原版端口相对锚点为 (0,-2,0) 和 (-1,1,0)，运输朝端点方向为西和东。
         source_port = (source_anchor[0], source_anchor[1] - 2, source_anchor[2])
         sink_port = (sink_anchor[0] - 1, sink_anchor[1] + 1, sink_anchor[2])
         trajectory = LibraryReader(entities["PipeT3"][1]["Trajectory"])
         self.assertEqual((trajectory.point(), trajectory.point()), ((-1, 0, 0), (1, 0, 0)))
         cells = [trajectory.point() for _ in range(trajectory.unsigned())]
-        self.assertEqual(cells, [(3, 8, 0), (3, 10, 0)])
+        self.assertEqual(cells, [(4, 9, 0), (4, 11, 0)])
         self.assertEqual(source_port, (cells[0][0] - 1, cells[0][1], cells[0][2]))
         self.assertEqual(sink_port, (cells[-1][0] + 1, cells[-1][1], cells[-1][2]))
         self.assertNotIn(source_port, cells)
@@ -235,6 +237,7 @@ class NativeLayoutTests(unittest.TestCase):
         limited = generate_from_dict(request)
         self.assertIsNone(limited["blueprint_code"])
         self.assertIn("独立端口", limited["blueprint_code_diagnostics"][0])
+        self.assertNotIn("duplicate_port", {issue["code"] for issue in limited["report"]["issues"]})
 
     def test_exclusive_binding_and_single_cell_trajectory(self):
         request = native_request()
@@ -364,6 +367,32 @@ class NativeLayoutTests(unittest.TestCase):
         self.assertIsNone(result["blueprint_code"])
         self.assertIn("Output Water 缺少原版端口关联", result["blueprint_code_diagnostics"][0])
         self.assertEqual(result["blueprint"]["entities"][0]["ports"], [])
+
+    def test_special_production_configs_are_distinct_from_machine_recipes(self):
+        from coi_blueprint.library import LibraryBlueprint
+        from tests.blueprint_config import configs
+
+        data = native_request()
+        data["targets"] = {"Water": 80}
+        source = data["rules"]["prototype_snapshot"]["machines"]["source"]
+        recipe = source["recipes"].pop("native@source")
+        recipe["cycle"] = dict(seconds=60, inputs={}, outputs={"Water": 80}, power_kw=0)
+        source["recipes"]["source"] = recipe
+        data["rules"]["recipes"][0].update(source_recipe_id="source", power=0)
+        source["fixed_recipe"] = True
+        result = generate_from_dict(data)
+        config, = configs(LibraryBlueprint(result["blueprint_code"]))
+        self.assertEqual(config[3], {})
+        source["crop_slots"] = 4
+        with self.assertRaisesRegex(ValueError, "fixed_recipe"):
+            PlanningRequest.from_dict(data)
+        del source["fixed_recipe"]
+        result = generate_from_dict(data)
+        config, = configs(LibraryBlueprint(result["blueprint_code"]))
+        self.assertEqual(config[3], {"CropSchedule": ["source"]*4})
+        source["crop_slots"] = -1
+        with self.assertRaisesRegex(ValueError, "crop_slots"):
+            PlanningRequest.from_dict(data)
 
     def test_elevated_input_is_preserved_without_a_fabricated_route(self):
         request = native_request()

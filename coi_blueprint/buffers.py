@@ -66,11 +66,9 @@ def boundary_diagnostic(blueprint, request, plan):
             elif not _direct_pipe(request, snapshot, side, material):
                 return f"{material} 不能绕过厂界仓库"
             actual[side, material] += flow
-    # 计划表逐配方保留九位小数，跨多条配方汇总后可能有舍入误差。
-    tolerance = EPSILON * len(plan.recipe_runs)
     for side, material in sorted(expected.keys() | actual.keys()):
         key = side, material
-        if key not in expected or key not in actual or not isclose(actual[key], expected[key], abs_tol=tolerance):
+        if key not in expected or key not in actual or not isclose(actual[key], expected[key], abs_tol=EPSILON):
             return f"{material} 的厂界{'输入' if side == 'inputs' else '输出'}流量与生产计划不一致"
     return None
 

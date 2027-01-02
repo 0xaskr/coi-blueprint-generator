@@ -213,9 +213,16 @@ def validate_snapshot(snapshot: dict[str, Any], *sources: dict) -> None:
         _mapping(product, "product")
         _require(_name(product.get("type")), "product.type")
         _require(type(product.get("is_recyclable")) is bool, "product.is_recyclable")
-    for machine in _mapping(snapshot.get("machines"), "machines").values():
+    for model, machine in _mapping(snapshot.get("machines"), "machines").items():
         _geometry(_mapping(machine, "machine"))
-        for recipe in _mapping(machine.get("recipes"), "recipes").values():
+        recipes = _mapping(machine.get("recipes"), "recipes")
+        if "fixed_recipe" in machine:
+            _require(machine["fixed_recipe"] is True and set(recipes) == {model}
+                     and "crop_slots" not in machine, "machine.fixed_recipe")
+        if "crop_slots" in machine:
+            _require(type(machine["crop_slots"]) is int and machine["crop_slots"] == 4
+                     and bool(recipes), "machine.crop_slots")
+        for recipe in recipes.values():
             _mapping(recipe, "recipe")
             for key in ("inputs", "outputs"):
                 for ports in _mapping(recipe.get(key), key).values():
@@ -224,6 +231,9 @@ def validate_snapshot(snapshot: dict[str, Any], *sources: dict) -> None:
                     _require(recipe[key].keys() <= snapshot["products"].keys(), f"recipe.{key} product")
             if "cycle" in recipe:
                 _cycle(recipe)
+            if "crop_slots" in machine:
+                _require(not recipe["inputs"] and len(recipe["outputs"]) == 1
+                         and "cycle" in recipe, "machine.crop_slots")
     for rate in _mapping(snapshot.get("transports"), "transports").values():
         _require(type(rate) in (int, float) and 0 <= rate < math.inf, "transports")
     if "transport_geometry" in snapshot:

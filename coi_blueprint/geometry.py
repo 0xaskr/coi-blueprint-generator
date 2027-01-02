@@ -181,11 +181,15 @@ def _native_issues(blueprint: Blueprint, rects, snapshot):
                 yield GeometryIssue("port_reused", f"端口 {key[1]} 已被其他线路使用", key[0], line.id)
             used.add(key)
         belt = any(p[2] for p in line.path) and not line.transport.startswith("Pipe")
-        deck = (belt and line.source_entity in terminals and line.target_entity in terminals
+        # 升降机与高位进料口可同层贴接。仍逐端校验端口位置、方向和原版接触关系。
+        docked = (len(line.path) == 2 and line.source_entity in lifts
+                  and line.target_entity in devices and devices[line.target_entity].recipe)
+        target_ok = line.target_entity in terminals or docked
+        deck = (belt and line.source_entity in terminals and target_ok
                 and all(p[2] == line.path[0][2] for p in line.path))
         if (len(line.path) < 2 or line.path[0][2] != line.path[1][2] or line.path[-1][2] != line.path[-2][2]
                 or (line.path[0][2] and line.source_entity not in terminals)
-                or (line.path[-1][2] and line.target_entity not in terminals)
+                or (line.path[-1][2] and not target_ok)
                 or (belt and not transport_rule(snapshot, line.transport))
                 or any(sum(abs(a[i]-b[i]) for i in range(3)) != 1
                        for a, b in zip(line.path, line.path[1:]))):
@@ -465,13 +469,14 @@ class GeometryValidator:
 def validate_from_dict(value: dict[str, Any]) -> dict[str, Any]:
     bp = Blueprint.from_dict(value)
     snapshot = None
-    if bp.metadata.get("layout_mode") == "native_snapshot" and "trunk_trees" in bp.metadata:
+    if bp.metadata.get("layout_mode") == "native_snapshot" and (
+            "trunk_trees" in bp.metadata or any(e.prototype.startswith("LiftIoPortShape_") for e in bp.entities)):
         # 工作台重新导入内部蓝图时也需要本地设备净高、升降机和连接器原型。
         from .game_data import load_rule_package
 
         snapshot = load_rule_package().prototype_snapshot
         if not snapshot:
-            raise ValueError("重新校验分支布线需要本机原版快照")
+            raise ValueError("重新校验分支布线或升降机需要本机原版快照")
     return GeometryValidator().validate(bp, snapshot=snapshot).to_dict()
 
 

@@ -121,7 +121,7 @@ export function DataDialog({ result, close }: { result?: Result; close: () => vo
       {usingGameData() && result?.blueprint_code_diagnostics?.map((line, i) =>
         <p key={i} className="text-amber-200 text-sm break-all">{localizeDiagnostic(line)}</p>)}
       {!result && game && !packed && <p className="text-sm text-gray-300">
-        粘贴库 7 单张蓝图码或选取 TXT 文件。压缩时保留设备和端口连接，按新尺寸铺混凝土。支持无地表或本工具的标准铺面，不支持自定义地表、贴花或文件夹。
+        粘贴库 7 单张蓝图码或选取 TXT 文件。压缩时保留设备和端口连接，铺满混凝土并向四边各延伸一格。支持无地表和本工具的新旧标准铺面，不支持自定义地表、贴花或文件夹。
       </p>}
       {packed && <div className="grid gap-1 text-sm" role="status">
         <strong className="break-all">{packed.name}</strong>

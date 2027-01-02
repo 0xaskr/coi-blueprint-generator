@@ -45,7 +45,10 @@ python3 -m unittest tests.test_game_data tests.test_production -v
 - 使用合成原型检查相向端口、单格转弯、旋转、端口竞争、线路交叉和外接首格阻塞。删除连接或篡改流量、运输原型、旋转或路径后，编码器应拒绝输出。
 - 固定设备和物料连接后，小型网络按面积枚举矩形，用位图回溯检查摆放和路径。检查搜索预算耗尽时能保留已有候选，不能把未搜索完的结果标为已证明。并联设备增加后应按配方功率重算严格预算。
 - 检查同名配方按机器区分、配方锁定、原版倍率后的产消量、动态产量排除、零功率和无快照回退。传入的规则与快照中的周期、数量或功率冲突时应报错。
+- 运行 `COI_LOCAL_INTEGRATION=1 python3 -m unittest tests.test_production tests.test_buffers.BufferTests.test_diesel_108_distillation_routes -v` 和 `npm --prefix frontend test -- --workers=1 -g '外供只抵扣需求'`。已解锁分段蒸馏、地下水泵和配套物流时，设柴油 108/min，煤、原油各 400/min，解除配方锁定。核对“仅规划生产”和“生成蓝图”均使用阶段 I、II 各 3 台。逐步添加中油外供，按[柴油对照](P0.md#外供与自动选方2027-01-02)核对上游减量。手动锁定初级路线应保留 4 台初级塔。
 - 运行 `COI_LOCAL_INTEGRATION=1 python3 -m unittest tests.test_buffers.BufferTests.test_ore_selection_reaches_furnace_and_slag_storage -v`。手动复测时，在已解锁高炉、装配机 II 和运输升降机的前期进度下，目标机械零件 12/min，铁矿石和煤外供上限分别为 30、12。核对自动规划和“配方”中手动锁定铁水的铁矿石路线，均应使用铁矿石 18.75/min、煤 7.5/min，并有矿渣出口。铁矿石上限改为 10，应显示缺口 8.75/min。切换到铁废料路线应改用铁废料仓，解除锁定后恢复自动选择。
+
+- 运行 `python3 -m unittest tests.test_junctions tests.test_native_layout -v`，核对五条各需 1/3 的支路共用一个出口、真实缺口被拒绝、无法绑定的端口在预览中无重复。运行 `COI_LOCAL_INTEGRATION=1 python3 -m unittest tests.test_buffers.BufferTests.test_maintenance_480_without_explicit_supply -v`，只选维护 I 480/min，核对四台木炭炉的煤出口、烟囱流量及五座厂界仓库。见[原版读回](P0.md#维护-i-多源物流2027-01-02)。
 
 ## 可选本地规则包集成
 
@@ -125,6 +128,19 @@ COI_SDK_INTEGRATION=1 python3 -m unittest tests.test_offline_roundtrip -v
 用读回的锚点、旋转、镜像和原型快照独立还原端口，核对线路起止方向、折点、逐格占用及运输原型对应的额定容量。
 最后从读回的设备格框和运输格重算包围盒，核对 `surfaces` 的原型、方向、高度标记、起点、边长和每块位置。游戏内放置、通料和产量须另行实测。
 
+### 柴油发电与雨养农场
+
+先导出含 `fixed_recipe` 和 `crop_slots` 的快照，准备共仓搜索器和原版读回环境。运行以下检查，对照[设备实测](P0.md#柴油发电机与雨养农场2027-01-02)。
+
+```sh
+python3 -m unittest tests.test_lifts tests.test_native_layout tests.test_production -v
+COI_LOCAL_INTEGRATION=1 python3 -m unittest tests.test_buffers.BufferTests.test_generator_tier_is_checked_separately_from_fuel_recipe -v
+COI_SDK_INTEGRATION=1 python3 -m unittest tests.test_offline_roundtrip.OfflineRoundtripTests.test_fixed_generators_and_rainfed_crop_schedule -v
+npm --prefix frontend test -- --workers=1 -g '发电功率'
+```
+
+在工作台用自动地块、30,000 次计算、无显式外供复测。手动锁定未解锁的柴油发电机 II 时应提示相关研究。对照组解锁后核对油耗、烟囱和废气管道。土生产线要检查破碎机 A 口与升降机同层相向，回退升降机科技后不能出码。单独检查农场实际地块的土层、天气、肥力和地表铺设。
+
 ### 混凝土铺面
 
 运行 `python3 -m unittest tests.test_blueprint_code tests.test_repack -v` 覆盖控制模板、负坐标整图平移、旧字符串表、损坏地表和重复压缩。按上节配置本机 SDK 后，运行以下两项。第二项需要本地历史归档。
@@ -134,7 +150,7 @@ COI_SDK_INTEGRATION=1 python3 -m unittest tests.test_offline_roundtrip.OfflineRo
 COI_SDK_INTEGRATION=1 COI_LAYOUT_ARCHIVE=local-data/benchmark/compact-v8/results python3 -m unittest tests.test_offline_roundtrip.OfflineRoundtripTests.test_archived_blueprints -v
 ```
 
-第一项借用两座独立回转窑控制跨度。36 × 10 应生成 37 × 11 的普通混凝土。255 × 255 的生产范围应铺成不重叠的四块，511 × 259 应铺成六块。第二项重编码旧布局，只将新铺面还原为旧空地表字段，再逐字节比较完整库内容。实际交给原版读回的是带铺面版本。
+第一项借用两座独立回转窑控制跨度。36 × 10 应生成 38 × 12 的普通混凝土。按游戏读回的实际占格核对每条边向外一格。253 × 253 的生产区应恰好铺成一块，254 × 254 应铺成不重叠的四块，511 × 259 应铺成六块。第二项重编码旧布局，逆向还原导出平移、旧地表和旧版缺少的仓储字段后逐字节比较完整库内容。实际交给原版读回的是带四边铺面的新码。
 
 验证其他自建蓝图时，可传入用例名到蓝图码的 JSON 映射，并指定尚不存在的输出路径。
 
@@ -159,6 +175,12 @@ COI_SDK_INTEGRATION=1 python3 -m unittest tests.test_elevated_code tests.test_of
 受控的十字交叉案例不含生产配方名或分流器。在 5×5 内只允许有升降证据的管道跨带，压回地面后应报冲突。长管必须在支承半径内提供中间柱。实测用例核对 48、96 和 72 钢/min 的设备、投入、净输出和面积。SDK 另核对原版管道的三维主点、首尾方向、逐格占用及支柱。工作台切换地面和架高层，确认升降点和需要抬高外接的端口可辨识。
 
 受控走廊逐层阻塞至 Z=5，再阻塞全部可用层时必须失败。原版读回检查平带与散货带在 Z=2、Z=5 的坡段主点、净空和支撑范围，并逐仓比对物料。设置 `COI_LAYOUT_ARCHIVE` 为含 `codes.json` 和对应 `*.out.json` 的本机目录，可重新编码并从原版读回结果复算整个 XY 包围盒。
+
+### 仓库优先级
+
+运行 `python3 -m unittest tests.test_buffers tests.test_repack -v`。检查同料跨越两个方向、同一副产物转为目标、请求偏好无法覆盖自动策略，以及导入压缩保留原始卡车配置。
+
+准备好上文的原版 SDK 后，运行 `COI_SDK_INTEGRATION=1 python3 -m unittest tests.test_offline_roundtrip.OfflineRoundtripTests.test_buffered_factories_and_belt_ramps -v`。在工作台生成面包 24/min，分别点小麦、面包、动物饲料仓，按[原版对照](P0.md#厂界仓库优先级2027-01-02)核对优先级与库存方向。界面没有优先级输入项。游戏内复查卡车能够进出仓库，物料能持续通过管带。
 
 ### 共仓整厂回归
 
@@ -307,6 +329,8 @@ npm --prefix frontend test
 确认切换后保留搜索预算、请求不带地块尺寸，结果可复制游戏蓝图码。
 
 Playwright 在 `127.0.0.1:8767` 启动独立的临时服务，验证默认 6 台设备和 3 条内部线路、物料追踪与平衡、预算切换、过期结果与冲突布局的导出限制、蓝图文件往返及手机视图。按需复查缩放、拖动和侧栏调整，网络节点位置变化不应改变地块坐标。
+
+用 `npm --prefix frontend test -- --workers=1 -g '刷新|草稿|默认示例不可行'` 复测刷新。编辑后直接刷新，核对首次生成请求中的多目标、零外供、锁定配方、计算次数和最新同步科技。删掉的行和暂时空白的数量应保持原样。点击“恢复示例目标”后再次刷新，应使用目录示例。浏览器禁止存储时仍可编辑和计算，页面应提示无法保存。
 
 ## 随实现补充的验证
 

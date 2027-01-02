@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react'
 import { SelectorDialog } from './Dialog'
 import { MachineIcon, ProductIcon } from './Icons'
 import {
-  fmt, machine, materialName, materials, recipeCandidates, recipeUnlocked,
+  fmtRate, isPower, machine, materialName, materials, recipeCandidates, recipeUnlocked,
   type CatalogRecipe, type Plan, type Rates, type Settings,
 } from './model'
 
@@ -18,7 +18,7 @@ type Props = {
 function ingredients(rates: Rates, recipe: CatalogRecipe) {
   return Object.entries(rates).map(([id, amount]) =>
     <span key={id} className="inline-flex items-center gap-1">
-      <ProductIcon id={id} size={20}/>{materialName(id)} <b>{fmt(amount * 60 / (recipe.cycle_seconds ?? 60))}</b>
+      <ProductIcon id={id} size={20}/>{materialName(id)} <b>{fmtRate(id, isPower(id) ? amount : amount * 60 / (recipe.cycle_seconds ?? 60), '')}</b>
     </span>)
 }
 
@@ -78,7 +78,7 @@ export default function RecipePicker({ settings, plan, unavailable, onSelect, on
             {locked && <button type="button" className="ml-auto text-sm text-teal-300"
               onClick={() => onSelect(output)}>恢复自动</button>}
           </div>
-          <p className="text-xs text-gray-400">单台满载每分钟用量。点击锁定，仅在需要生产该物品时生效。</p>
+          <p className="text-xs text-gray-400">单台满载用量按每分钟显示，电力按 kW 显示。点击锁定，仅在需要生产该物品时生效。</p>
           {current.choices.map(recipe => {
             const active = locked === recipe.id
             const used = plan?.recipe_runs.some(run => run.recipe_id === recipe.id)

@@ -2,7 +2,7 @@
 import { BaseEdge, EdgeLabelRenderer, type EdgeProps, getSmoothStepPath, Position } from '@xyflow/react'
 import { memo, useContext } from 'react'
 import { color } from '../Icons'
-import { fmt, materialName } from '../model'
+import { fmtRate, materialName } from '../model'
 import { Highlight } from './highlight'
 import type { FlowEdge } from './network'
 
@@ -22,12 +22,12 @@ function ButtonEdge(props: EdgeProps<FlowEdge>) {
     <BaseEdge path={svgPathString} style={{ stroke }} className={classes.join(' ')} />
     <EdgeLabelRenderer>
       <button className="nodrag nopan absolute z-10 text-xs font-semibold bg-zinc-950 border rounded px-2 py-1"
-        title={materialName(product) + ' ' + fmt(rate) + ' / 分钟'}
+        title={materialName(product) + ' ' + fmtRate(product, rate)}
         onClick={() => highlight.show(product)}
         style={{
           transform: `translate(-50%, -50%) translate(${edgeCenterX}px,${edgeCenterY}px)`,
           pointerEvents: 'all', color: stroke, borderColor: stroke,
-        }}>{fmt(rate)} / 分</button>
+        }}>{fmtRate(product, rate, '/ 分')}</button>
     </EdgeLabelRenderer>
   </>
 }

@@ -274,11 +274,12 @@ class ComparisonTests(unittest.TestCase):
             with self.subTest(key=key):
                 request = comparison_request(request_for(case, 30_000))
                 self.assertEqual(request.prototype_snapshot["steam_build"], "27648622")
-                plan = layout_production(request)
-                self.assertTrue(plan.feasible)
-                self.assertEqual(plan.external_inputs, products(case.inputs))
-                self.assertEqual(plan.net_outputs, products(case.outputs))
-                self.assertEqual({row["recipe_id"] for row in plan.recipe_runs}, set(case.locks.values()))
+                # 历史物料账按规划接口的九位小数保存。内部接线保留完整流量。
+                plan = layout_production(request).to_dict()
+                self.assertTrue(plan["feasible"])
+                self.assertEqual(plan["external_inputs"], products(case.inputs))
+                self.assertEqual(plan["net_outputs"], products(case.outputs))
+                self.assertEqual({row["recipe_id"] for row in plan["recipe_runs"]}, set(case.locks.values()))
                 if key in V4_AREAS or key in V5_XY:
                     shared = layout_production(request, shared=True).to_dict()
                     self.assertEqual(shared["machines_by_type"], previous[key]["machines"])

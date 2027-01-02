@@ -11,13 +11,14 @@ import unittest
 
 from coi_blueprint import dense
 from coi_blueprint.blueprint import Blueprint
-from coi_blueprint.blueprint_code import encode_blueprint
+from coi_blueprint.blueprint_code import ConcreteSurface, encode_blueprint
 from coi_blueprint.elevation import belt_profile, ramp
 from coi_blueprint.game_data import load_rule_package
 from coi_blueprint.native import build_network, layout_production
 from coi_blueprint.production import PlanningRequest
 from coi_blueprint.layout import _best_layout, generate_from_dict, generate_request
 from coi_blueprint.library import LibraryBlueprint
+from tests.blueprint_config import legacy_storage_payload, translated
 from tools.compare_layouts import comparison_request
 
 
@@ -74,12 +75,52 @@ if os.environ.get("COI_SDK_INTEGRATION") == "1":
                     lines = [p for p in summary["prototypes"] if p["transport"]]
                     x, y, w, h = self.read_bounds(items, lines)
                     self.assertCountEqual(summary["surfaces"], [
-                        dict(id="DefaultConcrete_TerrainSurface", x=x+dx, y=y+dy, raw=4,
-                             width=min(255, w+1-dx), length=min(255, h+1-dy), ramp=False, automatic=False)
-                        for dy in range(0, h+1, 255) for dx in range(0, w+1, 255)
+                        dict(id="DefaultConcrete_TerrainSurface", x=x-1+dx, y=y-1+dy, raw=4,
+                             width=min(255, w+2-dx), length=min(255, h+2-dy), ramp=False, automatic=False)
+                        for dy in range(0, h+2, 255) for dx in range(0, w+2, 255)
                     ])
 
             return summaries
+
+        @unittest.skipUnless(dense.BINARY.is_file(), "需要本机共仓搜索器")
+        def test_fixed_generators_and_rainfed_crop_schedule(self):
+            from tests.test_buffers import progress_with_prerequisites
+
+            base = ("ResearchCrudeOilDistillation", "ResearchUndergroundWater", "ResearchPipeTransportsT2",
+                    "ResearchTransportsLifts", "ResearchTransportsBalancing", "ResearchConveyorBelts")
+            agri = ("ResearchConcreteAdvanced", "ResearchOrganicFertilizer", "ResearchBiofuel", "ResearchWheatCrop")
+            codes, blueprints, goals = {}, {}, {}
+            for name, targets, supply, extra in (
+                ("power", {"Product_Virtual_Electricity": 10, "Product_Diesel": 10}, {}, ()),
+                ("large", {"Product_Virtual_Electricity": 5000}, {"Product_Diesel": 18},
+                 ("ResearchDieselGeneratorLarge",)),
+                ("dirt", {"Product_Dirt": 10}, {}, agri),
+            ):
+                result = generate_from_dict(dict(game_data=True, targets=targets, external_supply=supply,
+                                                 progress=progress_with_prerequisites(*base, *extra),
+                                                 layout_iterations=30_000))
+                self.assertTrue(result["blueprint_code"], result["blueprint_code_diagnostics"])
+                codes[name], blueprints[name], goals[name] = result["blueprint_code"], result["blueprint"], targets
+                rows = {r["recipe_id"]: r for r in result["plan"]["recipe_runs"]}
+                for product, target in targets.items():
+                    self.assertAlmostEqual(result["plan"]["net_outputs"][product], target)
+                if name == "power":
+                    self.assertTrue({"CrudeOilRefiningT1", "CrudeOilRefiningT2", "SteamGenerationCoal"} <= rows.keys())
+                    self.assertAlmostEqual(rows["DieselGenerator"]["input_rates"]["Product_Diesel"], 3*10/800)
+                elif name == "large":
+                    self.assertEqual(rows["DieselGeneratorT2"]["machine_count"], 1)
+                    self.assertEqual(result["plan"]["external_inputs"], supply)
+                    self.assertEqual(rows["DieselGeneratorT2"]["output_rates"]["Product_Exhaust"], 24)
+                else:
+                    self.assertEqual(rows["Crop_Wheat"]["machine_count"], 7)
+                    self.assertEqual(rows["WheatDigestion"]["machine_count"], 5)
+                    self.assertTrue(any("降雨" in d for d in result["plan"]["diagnostics"]))
+                    self.assertEqual({e["metadata"]["stored_product"] for e in blueprints[name]["entities"]
+                                      if "stored_product" in e["metadata"]},
+                                     {"Product_Dirt", "Product_Rock", "Product_FuelGas"})
+                    line, = [c for c in blueprints[name]["connections"] if c["target_entity"] == "RockCrushing@Crusher"]
+                    self.assertEqual([p[2] for p in line["path"]], [2, 2])
+            self.check_layouts(codes, blueprints, goals)
 
         def test_layouts_with_installed_blueprint_parser(self):
             snapshot = self.snapshot
@@ -208,7 +249,7 @@ if os.environ.get("COI_SDK_INTEGRATION") == "1":
             first, last = bp.entities
             first.x = first.y = 0
             codes, blueprints = {}, {}
-            for width, length in ((36, 10), (127, 128), (254, 254), (255, 255), (511, 259)):
+            for width, length in ((36, 10), (125, 126), (253, 253), (254, 254), (255, 255), (511, 259)):
                 bp.width, bp.length = width, length
                 last.x, last.y = width - last.rotated_size[0], length - last.rotated_size[1]
                 name = f"{width}x{length}"
@@ -229,10 +270,11 @@ if os.environ.get("COI_SDK_INTEGRATION") == "1":
             self.assertTrue(balancers)
             self.assertTrue(all(len(c.path) > 2 for c in bp.connections
                                 if c.source_entity in balancers or c.target_entity in balancers))
-            self.check_layouts({"balancer": encode_blueprint(bp, request).code}, {"balancer": bp.to_dict()})
+            self.check_layouts({"balancer": encode_blueprint(bp, request).code}, {"balancer": bp.to_dict()},
+                               {"balancer": request.targets})
 
         def test_buffered_factories_and_belt_ramps(self):
-            codes, blueprints = {}, {}
+            codes, blueprints, goals = {}, {}, {}
             for name, targets, supply in (
                 ("bakery", {"Product_Bread": 24}, {"Product_Wheat": 16}),
                 ("kiln", {"Product_Cement": 3}, {"Product_Limestone": 9, "Product_Coal": 1.5}),
@@ -242,6 +284,7 @@ if os.environ.get("COI_SDK_INTEGRATION") == "1":
                 self.assertTrue(result["blueprint_code"], result["blueprint_code_diagnostics"])
                 self.assertTrue(any(e["metadata"].get("stored_product") for e in result["blueprint"]["entities"]))
                 codes[name], blueprints[name] = result["blueprint_code"], result["blueprint"]
+                goals[name] = targets
 
             for name, target, supply, locks in (
                 ("flat", "Product_Bread", {"Product_Water": 1, "Product_Wheat": 1}, {}),
@@ -273,7 +316,7 @@ if os.environ.get("COI_SDK_INTEGRATION") == "1":
                     key = f"{name}-{height}"
                     codes[key] = encode_blueprint(bp, request).code
                     blueprints[key] = bp.to_dict()
-            self.check_layouts(codes, blueprints)
+            self.check_layouts(codes, blueprints, goals)
 
         @unittest.skipUnless(os.environ.get("COI_LAYOUT_ARCHIVE"), "可指定已生成的布局目录，逐项校验并读回")
         def test_archived_blueprints(self):
@@ -288,31 +331,41 @@ if os.environ.get("COI_SDK_INTEGRATION") == "1":
             self.assertTrue(codes)
             blueprints = {}
             paved = {}
+            goals = {}
             for name, code in codes.items():
                 result = json.loads((folder/f"{name}.out.json").read_bytes())
                 self.assertEqual(result["blueprint_code"], code)
                 request = comparison_request(result["request"])
+                goals[name] = request.targets
                 request.comparison_pipes = frozenset(result.get("comparison_pipes", ()))
                 bp = Blueprint.from_dict(result["blueprint"])
                 paved[name] = encode_blueprint(bp, request).code
-                # 归档保留不变。旧版只恢复无地表尾部，再比较完整原始库内容。
+                # 旧版原点少一格。仅还原平移、旧铺面与旧仓储格式，另将实际新码交给原版读回。
                 doc = LibraryBlueprint(paved[name])
                 self.assertIsNotNone(doc.surface)
                 old = payload(code)
-                restored = doc.write(doc.records, surface=None) if old.endswith(bytes(8)) else paved[name]
-                self.assertEqual(payload(restored), old, name)
+                previous = LibraryBlueprint(code).surface
+                restored = paved[name]
+                if previous != doc.surface:
+                    if previous:
+                        self.assertEqual(previous, ConcreteSurface(doc.surface.x, doc.surface.y, bp.width+1, bp.length+1))
+                    restored = doc.write(translated(doc, -1, -1), surface=previous)
+                restored_data = payload(restored)
+                if restored_data != old and any(record.product for record in doc.records):
+                    restored_data = legacy_storage_payload(LibraryBlueprint(restored))
+                self.assertEqual(restored_data, old, name)
                 self.assertEqual([bp.width, bp.length], [result["footprint"]["width"], result["footprint"]["length"]])
                 blueprints[name] = result["blueprint"]
-            self.check_layouts(paved, blueprints)
+            self.check_layouts(paved, blueprints, goals)
 
-        def check_layouts(self, codes, blueprints):
+        def check_layouts(self, codes, blueprints, goals=None):
             for summary in self.read_codes(codes):
                 name = summary["key"]
                 with self.subTest(case=name):
                     bp = blueprints[name]
                     items = [item for item in summary["prototypes"] if not item["transport"]]
                     lines = [item for item in summary["prototypes"] if item["transport"]]
-                    devices = self.match_devices(bp, items, self.snapshot)
+                    devices = self.match_devices(bp, items, self.snapshot, (goals or {}).get(name))
                     self.assert_routes(bp, lines, self.snapshot, devices, elevated=True)
                     self.assertEqual(self.read_size(items, lines), (bp["width"], bp["length"]))
 
@@ -334,7 +387,7 @@ if os.environ.get("COI_SDK_INTEGRATION") == "1":
             xs, ys = zip(*cells)
             return min(xs), min(ys), max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
 
-        def match_devices(self, blueprint, items, snapshot):
+        def match_devices(self, blueprint, items, snapshot, targets=None):
             # 多台同型号设备须按读回锚点区分，不能按原型 ID 覆盖。
             remaining = {(item["id"], _point(item["transform"])): item for item in items}
             self.assertEqual(len(remaining), len(items))
@@ -348,7 +401,7 @@ if os.environ.get("COI_SDK_INTEGRATION") == "1":
                 x, y, z = machine["position"]
                 self.assertTrue(0 <= x <= blueprint["width"] - machine["width"], machine)
                 self.assertTrue(0 <= y <= blueprint["length"] - machine["length"], machine)
-                key = (name, (x - rotation["l"], blueprint["length"] - 1 - y - rotation["t"], z))
+                key = (name, (x + 1 - rotation["l"], blueprint["length"] - y - rotation["t"], z))
                 self.assertIn(key, remaining)
                 item = remaining.pop(key)
                 self.assertEqual(item["transform"]["rotation"], machine["rotation"])
@@ -356,6 +409,24 @@ if os.environ.get("COI_SDK_INTEGRATION") == "1":
                 if name in snapshot.get("storages", {}):
                     self.assertEqual(item["storedProduct"], machine["metadata"]["stored_product"])
                     self.assertIn(item["storedProduct"], self.layouts[name]["products"])
+                    settings = item["storageSettings"]
+                    incoming = machine["metadata"]["buffer_side"] == "inputs"
+                    self.assertIs(settings["inputDisabled"], not incoming)
+                    self.assertIs(settings["outputDisabled"], incoming)
+                    self.assertEqual((settings["transportFrom"], settings["transportUntil"]), (0, 100000))
+                    self.assertEqual(settings["importPriority"], 8)
+                    self.assertIsNotNone(targets)
+                    expected = 8 if incoming or item["storedProduct"] in targets else 7
+                    self.assertEqual(settings["exportPriority"], expected)
+                    self.assertIs(settings["allowNonAssignedOutput"], False)
+                    limit = 100000 if incoming else 0
+                    self.assertEqual((settings["importUntil"], settings["exportFrom"]), (limit, limit))
+                elif self.layouts[name].get("fixed_recipe"):
+                    self.assertFalse(item["recipes"])
+                    self.assertEqual(name, machine["recipe"])
+                elif "crop_slots" in self.layouts[name]:
+                    self.assertFalse(item["recipes"])
+                    self.assertEqual(item["cropSchedule"], [machine["recipe"]] * self.layouts[name]["crop_slots"])
                 elif name not in snapshot["machines"]:
                     self.assertFalse(item["recipes"])
                     if name in snapshot.get("lifts", {}):
@@ -370,10 +441,10 @@ if os.environ.get("COI_SDK_INTEGRATION") == "1":
             remaining = {_point(item["transport"]["pivots"][0]): item for item in lines}
             self.assertEqual(len(remaining), len(lines))
             for line in blueprint["connections"]:
-                path = [(x, blueprint["length"] - 1 - y, z) for x, y, z in line["path"]]
+                path = [(x+1, blueprint["length"]-y, z) for x, y, z in line["path"]]
                 self.assertGreaterEqual(len(path), 2)
                 for x, y, z in path:
-                    self.assertTrue(0 <= x < blueprint["width"] and 0 <= y < blueprint["length"] and 0 <= z < (blueprint["height"] if elevated else 1), line)
+                    self.assertTrue(1 <= x <= blueprint["width"] and 1 <= y <= blueprint["length"] and 0 <= z < (blueprint["height"] if elevated else 1), line)
                 self.assertEqual(line["capacity"], snapshot["transports"][line["transport"]])
                 self.assertGreater(line["flow"], 0)
                 self.assertLessEqual(line["flow"], line["capacity"])
@@ -443,7 +514,12 @@ if os.environ.get("COI_SDK_INTEGRATION") == "1":
             rotation = next(r for r in machine["reflections" if anchor["reflected"] else "rotations"] if r["rot"] == anchor["rotation"])
             port = next(p for p in rotation["ports"] if p["name"] == name)
             if "recipes" in machine:
-                recipe, = item["recipes"]
+                if machine.get("fixed_recipe"):
+                    recipe = item["id"]
+                elif "crop_slots" in machine:
+                    recipe, = set(item["cropSchedule"])
+                else:
+                    recipe, = item["recipes"]
                 self.assertIn(name, machine["recipes"][recipe][side][material])
                 self.assertEqual(port["dir"], "Output" if side == "outputs" else "Input")
             elif item["id"] in self.snapshot.get("lifts", {}):

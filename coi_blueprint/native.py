@@ -39,7 +39,7 @@ class Network:
         return Network(variants, self.links, self.diagnostics)
 
 
-def _parallel(request, plan, depth):
+def _parallel(request, plan):
     """一对一物料无法整分到现有端口时并联低负载机器，并重新检查严格预算。"""
     snapshot = request.prototype_snapshot
     if not plan.feasible or not snapshot:
@@ -109,7 +109,7 @@ def _parallel(request, plan, depth):
     if counts == original:
         result = plan
     else:
-        result = plan_production(request, minimum_counts=counts, _prefer_depth=depth)
+        result = plan_production(request, minimum_counts=counts)
     if not result.feasible:
         plan.diagnostics.append("并联直连所需的额外设备超出预算，保留原生产计划")
         return plan
@@ -123,37 +123,23 @@ def _parallel(request, plan, depth):
 
 
 def layout_production(request: PlanningRequest, *, shared=False) -> ProductionPlan:
-    """在可用科技、外供和锁定配方下，优先选有快照且设备总占地小的生产网络。"""
-    initial = plan_production(request)
+    """沿用生产规划的工艺，只有缺原版端口时才在有端口的配方中重新规划。"""
+    plan = plan_production(request)
     if not request.prototype_snapshot or not request.targets:
-        return initial
+        return plan
     machines = request.prototype_snapshot["machines"]
-    supported = [recipe for recipe in request.recipes
-                 if (recipe.source_recipe_id or recipe.id) in machines.get(recipe.machine, {}).get("recipes", {})]
-    if not supported:
-        return initial
-    native = replace(request, recipes=supported)
-    candidates = []
-    seen = set()
-    for depth in (False, True):
-        plan = plan_production(native, _prefer_depth=depth)
-        if not plan.feasible:
-            continue
-        signature = tuple((row["recipe_id"], row["machine_equivalents"]) for row in plan.recipe_runs)
-        if signature in seen:
-            continue
-        seen.add(signature)
-        if not shared:
-            plan = _parallel(native, plan, depth)
-        area = 0
-        for row in plan.recipe_runs:
-            rotations = machines[row["machine_id"]]["rotations"]
-            area += row["machine_count"] * min(((r["r"]-r["l"]+1)*(r["t"]-r["b"]+1)
-                                               for r in rotations), default=0)
-        candidates.append((area, plan))
-    if not candidates:
-        return initial
-    return min(candidates, key=lambda item: (request.supply_priority(item[1].external_inputs), item[0]))[1]
+    if not plan.feasible or any(row["source_recipe_id"] not in machines.get(row["machine_id"], {}).get("recipes", {})
+                                for row in plan.recipe_runs):
+        supported = [recipe for recipe in request.recipes
+                     if (recipe.source_recipe_id or recipe.id) in machines.get(recipe.machine, {}).get("recipes", {})]
+        if not supported or len(supported) == len(request.recipes):
+            return plan
+        request = replace(request, recipes=supported)
+        native = plan_production(request)
+        if not native.feasible:
+            return plan
+        plan = native
+    return plan if shared else _parallel(request, plan)
 
 
 def _assignments(choices: list[list[Port]], connected: set[int]):
@@ -181,7 +167,7 @@ def _assignments(choices: list[list[Port]], connected: set[int]):
     yield from visit(set())
 
 
-def _port_choices(entity, rotation, bindings, slots, shapes, diagnostics):
+def _port_choices(entity, rotation, bindings, slots, shapes, diagnostics, *, docked=False, locked=()):
     raw_by_name = defaultdict(list)
     for raw in rotation["ports"]:
         raw_by_name[raw["name"]].append(raw)
@@ -211,8 +197,13 @@ def _port_choices(entity, rotation, bindings, slots, shapes, diagnostics):
                 continue
             offset = (raw["x"] - rotation["l"], rotation["t"] - raw["y"], raw["z"])
             port = Port(f"{prefix}:{material}@{name}", offset, direction, material=material, entity_id=entity.id)
-            if raw["z"] != 0:
-                diagnostics.append(f"机器 {entity.prototype} 的原版端口 {port.id} 位于 z={raw['z']}，当前仅支持 z=0 端口")
+            if raw["z"]:
+                lift = f"LiftIoPortShape_{shape}_{raw['z']}"
+                location = f"机器 {entity.prototype} 的原版端口 {port.id} 位于 z={raw['z']}"
+                if lift in locked:
+                    diagnostics.append(f"{location}，尚未解锁传送带升降机")
+                elif not (docked and side == "inputs"):
+                    diagnostics.append(f"{location}，缺少可贴接的升降机或未启用自动地块")
             ports.append(port)
         choices.append(ports)
     return choices
@@ -250,7 +241,7 @@ def recessed_cells(entity, port, snapshot):
 
 
 def build_network(request: PlanningRequest, plan: ProductionPlan, entities: list[Entity],
-                  snapshot: Mapping[str, Any], *, shared=False, feeds=(), single=False) -> Network:
+                  snapshot: Mapping[str, Any], *, shared=False, feeds=(), single=False, docked=False) -> Network:
     """按生产计划的平均负载拆分流量。剩余的每一份进出料也需要可用的独立端口。"""
     shared = shared and bool(snapshot.get("mini_zips"))
     rows = {row["recipe_id"]: row for row in plan.recipe_runs}
@@ -397,11 +388,15 @@ def build_network(request: PlanningRequest, plan: ProductionPlan, entities: list
             rotated = replace(entity, x=0, y=0, mirror=mirror, rotation=rotation["rot"], width=r-l+1, length=t-b+1,
                               metadata={"native_bounds": [l, r, b, t]})
             failures = []
-            choices = _port_choices(rotated, rotation, bindings, slots[entity.id], request.product_shapes, failures)
+            choices = _port_choices(rotated, rotation, bindings, slots[entity.id], request.product_shapes, failures,
+                                    docked=docked, locked=request.locked_prototypes or ())
             if not poses and not errors:
                 entity.width, entity.length = rotated.width, rotated.length
                 entity.metadata = rotated.metadata
-                entity.ports = [ports[0] for ports in choices if ports]
+                # 预览只展示能互斥绑定的端口。缺少独立出口时保留原诊断，不伪造重复出口。
+                entity.ports = []
+                if failures:
+                    entity.ports = next(_assignments([ports for ports in choices if ports], set()), [])
             if failures:
                 errors.extend(failures)
                 continue

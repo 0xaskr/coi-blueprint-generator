@@ -5,7 +5,7 @@ import { lineLevels, projectRoute, type PlotPoint as Point2 } from './elevation'
 import { controls, Viewport } from './graph/Viewport'
 import {
   fmt, isDirect, isMiniZip, machine, machineIcon, materialName, percent, productIcon, recipeInfo,
-  type Blueprint, type Entity, type Footprint, type Plan, type Report, type Run, type Surface,
+  type AppliedStorage, type Blueprint, type Entity, type Footprint, type Plan, type Report, type Run, type Surface,
 } from './model'
 
 type Port = NonNullable<Entity['ports']>[number]
@@ -462,7 +462,7 @@ function PlotView({ data: { blueprint, footprint, surface, plan, report, selecte
         <path d="M0,0 L.8,.4 L0,.8 Z" fill={color(material)}/>
       </marker>)}
     </defs>
-    {surface && <g className="blueprint-surface" transform={`translate(${surface.x} ${blueprint.length - surface.y - surface.length})`}>
+    {surface && <g className="blueprint-surface" transform={`translate(${bounds.left - 1} ${bounds.top - 1})`}>
       <title>混凝土表面 {surface.width} × {surface.length} · {fmt(surface.area)} 格</title>
       <rect width={surface.width} height={surface.length} fill="#52616e" stroke="#91a0ab" strokeWidth=".055"/>
       <rect width={surface.width} height={surface.length} fill="url(#blueprint-grid)"/>
@@ -533,7 +533,7 @@ function PlotView({ data: { blueprint, footprint, surface, plan, report, selecte
       const textY = !showImage || landscape ? entityHeight / 2 : entityHeight - 1.38
       const caption = `${entityWidth} × ${entityHeight}` + (load && textWidth > 4.6 ? ' · ' + percent(load.utilization) : '')
       return <g key={entity.id} transform={`translate(${x} ${y})`} tabIndex={0} role="button"
-        className="pointer-events-auto cursor-pointer hover:brightness-125" aria-label={`${name} ${number}`}
+        className="blueprint-device pointer-events-auto cursor-pointer hover:brightness-125" aria-label={`${name} ${number}`}
         onClick={() => pick(entity)} onKeyDown={event => {
           if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault()
@@ -620,10 +620,11 @@ function PlotView({ data: { blueprint, footprint, surface, plan, report, selecte
 
 const nodeTypes = { plot: PlotView }
 
-function Inspector({ blueprint, plan, selected, pick }: {
+function Inspector({ blueprint, plan, selected, pick, storage }: {
   blueprint: Blueprint
   plan: Plan
   selected: Entity
+  storage?: AppliedStorage
   pick: (entity?: Entity) => void
 }) {
   const number = deviceNumber(blueprint, selected)
@@ -657,6 +658,10 @@ function Inspector({ blueprint, plan, selected, pick }: {
       : <p>旋转 {(selected.rotation ?? 0) * 90}°{selected.mirror && ' · 镜像'} · 端口 {portCount} 个</p>}
     {selected.metadata?.stored_product && <p>厂外接口 {selected.metadata.external_ports ?? 1} 个 ·
       每口 {fmt((selected.metadata.buffer_rate ?? 0) / (selected.metadata.external_ports ?? 1))} / 分</p>}
+    {storage && <p className="text-teal-300">
+      {storage.role === 'inputs' ? '卡车进料' : storage.role === 'outputs' ? '成品外运' : '副产物外运'}
+      {' · P'}{storage.priority} · {storage.role === 'inputs' ? '补至' : '运至'} {storage.percent}%
+    </p>}
     {selected.metadata?.external_input && <p>白色输入口需接外供，流量为下方两条支路之和。</p>}
     {load && <p>单台利用率 {percent(load.utilization)}</p>}
     {source && <p className="text-xs mt-1 text-gray-400">配方数据来自{source === 'prototype_snapshot' ? '原版快照' : '社区规则包'}</p>}
@@ -665,7 +670,7 @@ function Inspector({ blueprint, plan, selected, pick }: {
       <p key={port.key} className="text-amber-300">{materialName(port.material)}需架高外接，外接管道不随蓝图导出。</p>)}
     {rows.length ? rows.map(row => <div key={`${row.direction}:${row.material}`} className="flex justify-between gap-3">
       <span>{row.direction} {materialName(row.material)}</span><strong>{fmt(row.flow)} / 分</strong>
-    </div>) : !junction && <p className="text-gray-400">暂无配方流量</p>}
+    </div>) : !junction && !selected.metadata?.stored_product && <p className="text-gray-400">暂无配方流量</p>}
     {blueprint.connections.filter(line => [line.target_entity, line.source_entity].includes(selected.id)).map(line => {
       const input = line.target_entity === selected.id
       const port = input ? line.target_port : line.source_port
@@ -678,7 +683,8 @@ function Inspector({ blueprint, plan, selected, pick }: {
   </aside>
 }
 
-export function Layout({ blueprint, footprint, surface, report, plan }: Omit<PlotData, 'selected' | 'pick'>) {
+export function Layout({ blueprint, footprint, surface, report, plan, storageLogistics }:
+  Omit<PlotData, 'selected' | 'pick'> & { storageLogistics?: Record<string, AppliedStorage> }) {
   const { plotWidth, plotHeight } = plotFrame(blueprint, footprint, plan)
   const [nodes, setNodes, onNodesChange] = useNodesState<Plot>([{
     id: 'plot', position: { x: 0, y: 0 }, type: 'plot',
@@ -708,7 +714,7 @@ export function Layout({ blueprint, footprint, surface, report, plan }: Omit<Plo
       {footprint && <dl>
         <div><dt>XY 包围盒</dt><dd>{footprint.width} × {footprint.length}</dd></div>
         <div><dt>占地面积</dt><dd>{fmt(footprint.area)} <small>格</small></dd></div>
-        {surface && <div title={`普通混凝土共 ${fmt(surface.area)} 格，沿游戏 X、Y 正方向各多铺一格`}>
+        {surface && <div title={`普通混凝土共 ${fmt(surface.area)} 格，厂区四边各多铺一格`}>
           <dt>混凝土表面</dt><dd>{surface.width} × {surface.length}</dd>
         </div>}
         {report.valid && footprint.area > 0 &&
@@ -753,7 +759,8 @@ export function Layout({ blueprint, footprint, surface, report, plan }: Omit<Plo
           </span>)}
         <span><i className="blueprint-legend-dash"/>外接示意不随蓝图导出</span>
       </div>
-      {selected && <Inspector blueprint={blueprint} plan={plan} selected={selected} pick={pick}/>}
+      {selected && <Inspector blueprint={blueprint} plan={plan} selected={selected} pick={pick}
+        storage={storageLogistics?.[selected.id]}/>}
     </div>
   </div>
 }

@@ -90,6 +90,7 @@ class ConcreteSurface:
     length: int
 
     PROTOTYPE = "DefaultConcrete_TerrainSurface"
+    BORDER = 1
     BLOCK = 255
     # 0.8.9 的平面原始值等于地表短 ID，尾部另写短 ID 到原型名的映射。
     SLIM_ID = 4
@@ -102,7 +103,13 @@ class ConcreteSurface:
 
     @classmethod
     def cover(cls, x: int, y: int, width: int, length: int) -> ConcreteSurface:
-        return cls(x, y, width + 1, length + 1)
+        return cls(x - cls.BORDER, y - cls.BORDER, width + 2 * cls.BORDER, length + 2 * cls.BORDER)
+
+    def matches_box(self, x: int, y: int, width: int, length: int) -> bool:
+        # 旧版从生产区左下格起铺，仅在右、上各多一格。只迁移精确匹配的矩形。
+        if (self.x, self.y, self.width, self.length) == (x, y, width + 1, length + 1):
+            return True
+        return x >= self.BORDER and y >= self.BORDER and self == self.cover(x, y, width, length)
 
     def to_dict(self) -> dict[str, int | str]:
         return dict(prototype=self.PROTOTYPE, x=self.x, y=self.y, width=self.width,
@@ -135,14 +142,20 @@ class ConcreteSurface:
         writer.a.extend(bytes(4))
 
 
-def _transform_blob(entity: Entity, *, y_origin: int, native: bool) -> bytes:
+def _game_xy(x: int, y: int, length: int) -> tuple[int, int]:
+    # 地表起点按无符号数读回。为左侧和下侧留一格，所有游戏坐标共用此变换。
+    return x + ConcreteSurface.BORDER, length - 1 - y + ConcreteSurface.BORDER
+
+
+def _transform_blob(entity: Entity, *, length: int, native: bool) -> bytes:
     writer = BlobWriter()
     if native:
         left, _right, _bottom, top = entity.metadata["native_bounds"]
     else:
         left = top = 0
-    writer.i(entity.x - left)
-    writer.i(y_origin - entity.y - top)
+    x, y = _game_xy(entity.x - left, entity.y + top, length)
+    writer.i(x)
+    writer.i(y)
     writer.i(entity.z)
     writer.i(entity.rotation)
     writer.u(int(entity.mirror))
@@ -160,7 +173,7 @@ def _unit_step(first: Point, second: Point) -> Point:
     return tuple((value > 0) - (value < 0) for value in delta)  # type: ignore[return-value]
 
 
-def _transport_path(connection: Connection, *, y_origin: int = 0, native: bool = False) -> tuple[list[Point], Point, Point]:
+def _transport_path(connection: Connection, *, length: int, native: bool) -> tuple[list[Point], Point, Point]:
     """从端口各缩进一格，保留原折线主点而不逐格展开长线。"""
     path = connection.path
     if len(path) < 2:
@@ -192,7 +205,7 @@ def _transport_path(connection: Connection, *, y_origin: int = 0, native: bool =
             points.pop(0)
         if points[-1] == points[-2]:
             points.pop()
-    route = [(x, y_origin - y, z) for x, y, z in points]
+    route = [(*_game_xy(x, y, length), z) for x, y, z in points]
     return route, (-first_step[0], first_step[1], -first_step[2]), (last_step[0], -last_step[1], last_step[2])
 
 
@@ -215,9 +228,10 @@ def _pillar_blob(blueprint: Blueprint, connection: Connection, snapshot: Mapping
     # Pillars 与 Trajectory 使用同一游戏坐标原点。高度由轨迹确定，支柱只存 XY。
     writer = BlobWriter()
     writer.u(len(columns))
-    for x, y in columns:
+    for column in columns:
+        x, y = _game_xy(*column, blueprint.length)
         writer.i(x)
-        writer.i(blueprint.length - 1 - y)
+        writer.i(y)
     return bytes(writer.data_bytes)
 
 
@@ -237,6 +251,33 @@ class BlueprintCodeResult:
     entity_count: int
     transport_count: int
     surface: ConcreteSurface
+    storage_logistics: dict[str, dict[str, int | str]]
+
+
+def _storage_config(entity: Entity, request: PlanningRequest):
+    role = entity.metadata["buffer_side"]
+    if role == "outputs" and entity.metadata["stored_product"] not in request.targets:
+        role = "byproducts"
+    incoming = role == "inputs"
+    # 0.8.9 库 7 的 P9 存为 8。副产物优先外运一档，降低满仓堵塞主线的风险。
+    normal = 8
+    priority = normal - 1 if role == "byproducts" else normal
+    # 进料补满、出料清空。反向滑块停在不触发的位置，管带仍可用全部仓容。
+    threshold = 100_000 if incoming else 0
+    ints = {
+        "StorageImportUntilPercent": threshold,
+        "StorageExportFromPercent": threshold,
+        "StorageTransportFromPercent": 0,
+        "StorageTransportUntilPercent": 100_000,
+        "StorageImportPriority": normal,
+        "StorageExportPriority": priority,
+    }
+    bools = {
+        "IsLogisticsInputDisabled": not incoming,
+        "IsLogisticsOutputDisabled": incoming,
+        "AllowNonAssignedOutput": False,
+    }
+    return ints, bools, {"role": role, "priority": priority + 1, "percent": threshold // 1000}
 
 
 def encode_blueprint(
@@ -294,8 +335,6 @@ def encode_blueprint(
         evidence,
     ]
 
-    # 地表位置由原版按无符号坐标读回。设备、轨迹和地表共用矩形内的 Y 原点。
-    y_origin = blueprint.length - 1
     writer = BlobWriter()
     writer.u(7)
     writer.u(header_save)
@@ -307,23 +346,30 @@ def encode_blueprint(
     transports = [c for c in blueprint.connections if snapshot is None or len(c.path) > 2]
     writer.u(len(blueprint.entities) + len(transports))
 
+    applied = {}
     for entity in blueprint.entities:
         ints: dict[str, int] = {}
         bools: dict[str, bool] = {}
         strings: dict[str, str] = {"Prototype": entity.prototype}
         lists: dict[str, list[str]] = {}
-        blobs: dict[str, bytes] = {"Transform": _transform_blob(entity, y_origin=y_origin, native=snapshot is not None)}
+        blobs: dict[str, bytes] = {"Transform": _transform_blob(entity, length=blueprint.length, native=snapshot is not None)}
         # JS's chained assignment `Input = Output = 2` inserts Output first.
         # Keep that order so payloads match bpforge samples byte-for-byte.
-        ints["LogisticsOutputMode"] = 2
-        ints["LogisticsInputMode"] = 2
-        ints["GeneralPriority"] = 9
+        if entity.recipe or snapshot is None:
+            ints["LogisticsOutputMode"] = 2
+            ints["LogisticsInputMode"] = 2
+            ints["GeneralPriority"] = 9
         recipe = _recipe_id(entity, request)
         if recipe:
-            lists["Recipes"] = [recipe]
+            machine = (snapshot or {}).get("machines", {}).get(entity.prototype, {})
+            if "crop_slots" in machine:
+                lists["CropSchedule"] = [recipe] * machine["crop_slots"]
+            elif not machine.get("fixed_recipe"):
+                lists["Recipes"] = [recipe]
         if snapshot and entity.prototype in snapshot.get("storages", {}):
             strings["StorageStoredProduct"] = entity.metadata["stored_product"]
-        writer.map(ints if entity.recipe or snapshot is None else {}, writer.i)
+            ints, bools, applied[entity.id] = _storage_config(entity, request)
+        writer.map(ints, writer.i)
         writer.map(bools, lambda value: writer.u(1 if value else 0))
         writer.map(strings, writer.string)
         writer.map(lists, lambda values: (writer.u(len(values)), [writer.string(value) for value in values]))
@@ -337,7 +383,7 @@ def encode_blueprint(
         if prototype is None:
             raise BlueprintCodeError(f"线路 {connection.id} 的物料 {material} 没有可用的 COI 运输原型")
         path, start_direction, target_direction = _transport_path(
-            connection, y_origin=y_origin, native=snapshot is not None,
+            connection, length=blueprint.length, native=snapshot is not None,
         )
         trajectory = BlobWriter()
         for value in start_direction + target_direction:
@@ -358,8 +404,8 @@ def encode_blueprint(
 
     box = footprint(blueprint)
     assert box is not None  # 上面已经排除空布局。
-    bottom = blueprint.length - box["y"] - box["length"]
-    surface = ConcreteSurface.cover(box["x"], bottom, box["width"], box["length"])
+    left, bottom = _game_xy(box["x"], box["y"] + box["length"] - 1, blueprint.length)
+    surface = ConcreteSurface.cover(left, bottom, box["width"], box["length"])
     surface.write(writer)
     payload = bytes(writer.data_bytes)
     # .NET GZipStream/浏览器 CompressionStream 使用的 gzip 头与 zlib
@@ -373,4 +419,5 @@ def encode_blueprint(
         entity_count=len(blueprint.entities) + len(transports),
         transport_count=len(transports),
         surface=surface,
+        storage_logistics=applied,
     )

@@ -57,8 +57,8 @@ class BlueprintCodeTests(unittest.TestCase):
         line = doc.records[-1]
         self.assertEqual(line.prototype, "FlatConveyorT3")
         self.assertEqual(line.directions, ((0, -1, 0), (0, -1, 0)))
-        self.assertEqual(line.pivots, ((2, 7, 0), (7, 7, 0), (7, 4, 0)))
-        self.assertEqual(doc.surface, ConcreteSurface(1, 3, 8, 6))
+        self.assertEqual(line.pivots, ((3, 8, 0), (8, 8, 0), (8, 5, 0)))
+        self.assertEqual(doc.surface, ConcreteSurface(1, 3, 9, 7))
         self.assertEqual(result["surface"], doc.surface.to_dict())
 
         changed = Blueprint.from_dict(result["blueprint"])
@@ -103,18 +103,21 @@ class BlueprintCodeTests(unittest.TestCase):
         blueprint = Blueprint(4, 4, 1, [Entity("kiln", "RotaryKiln", width=1, length=1)])
         result = encode_blueprint(blueprint, request)
         self.assertEqual(result.transport_count, 0)
-        self.assertEqual(result.surface, ConcreteSurface(0, 3, 2, 2))
+        self.assertEqual(result.surface, ConcreteSurface(0, 3, 3, 3))
 
-    def test_concrete_covers_occupied_box_and_one_positive_row_and_column(self):
+    def test_concrete_surrounds_occupied_box_on_all_four_sides(self):
         request = PlanningRequest.from_dict(self.CONTROLLED)
-        for width, length in ((36, 10), (127, 128), (254, 254), (255, 255), (511, 259)):
+        for width, length in ((36, 10), (125, 126), (253, 253), (254, 254), (255, 255), (511, 259)):
             with self.subTest(size=(width, length)):
                 bp = Blueprint(width + 7, length + 9, 1, [
                     Entity("a", "m", x=3, y=4), Entity("b", "m", x=width+2, y=length+3)])
                 result = encode_blueprint(bp, request, label="DefaultConcrete_TerrainSurface")
                 doc = LibraryBlueprint(result.code)
-                self.assertEqual(doc.surface, ConcreteSurface(3, 5, width + 1, length + 1))
-                self.assertEqual(doc.surface.to_dict()["area"], (width + 1) * (length + 1))
+                self.assertEqual(doc.surface, ConcreteSurface(3, 5, width + 2, length + 2))
+                self.assertEqual(doc.surface.to_dict()["area"], (width + 2) * (length + 2))
+                first, last = (r.transform[:2] for r in doc.records)
+                self.assertEqual(first, (doc.surface.x + 1, doc.surface.y + doc.surface.length - 2))
+                self.assertEqual(last, (doc.surface.x + doc.surface.width - 2, doc.surface.y + 1))
                 self.assertEqual(doc.data.count(b"DefaultConcrete_TerrainSurface"), 1)
                 self.assertEqual(LibraryBlueprint(doc.write(doc.records)).data, doc.data)
 

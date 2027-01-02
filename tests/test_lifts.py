@@ -1,9 +1,10 @@
 from copy import deepcopy
 import unittest
 
+from coi_blueprint.blueprint import Blueprint
 from coi_blueprint.blueprint_code import BlueprintCodeError, encode_blueprint
 from coi_blueprint.flow_search import materialize
-from coi_blueprint.layout import LayoutOptions, _build_entities
+from coi_blueprint.layout import LayoutOptions, _build_entities, generate_request
 from coi_blueprint.native import build_network, layout_production
 from coi_blueprint.production import PlanningRequest
 from coi_blueprint.prototypes import validate_snapshot
@@ -39,6 +40,48 @@ def lift_request():
 
 
 class LiftTests(unittest.TestCase):
+    def test_high_inlet_has_a_real_lift_and_fails_closed_if_locked_or_overloaded(self):
+        request = lift_request()
+        request.buffer_io = True
+        snapshot = request.prototype_snapshot
+        snapshot["products"] = {k: dict(type="VirtualProductProto", is_recyclable=False) for k in ("B", "C")}
+        snapshot["products"]["Water"] = dict(type="CountableProductProto", is_recyclable=False)
+        snapshot["storages"] = {}
+        snapshot["machines"]["sink"]["rotations"][0]["ports"][1]["z"] = 2
+        validate_snapshot(snapshot)
+        before = deepcopy(snapshot)
+        proto = "LiftIoPortShape_FlatConveyor_2"
+        result = generate_request(request)
+        self.assertTrue(result["blueprint_code"], result["blueprint_code_diagnostics"])
+        self.assertEqual(snapshot, before)
+        bp = Blueprint.from_dict(result["blueprint"])
+        lift, = [e for e in bp.entities if e.prototype == proto]
+        low, high = bp.connections
+        self.assertEqual((low.target_entity, high.source_entity), (lift.id, lift.id))
+        self.assertEqual([z for _, _, z in high.path], [2, 2])
+        self.assertEqual((low.flow, high.flow), (80, 80))
+        self.assertEqual(bp.height, 3)
+        bad = deepcopy(bp)
+        bad.connections[-1].path[-1] = (*high.path[-1][:2], 0)
+        with self.assertRaises(BlueprintCodeError):
+            encode_blueprint(bad, request)
+        bad = deepcopy(bp)
+        bad.entities.remove(bad.entity(lift.id))
+        with self.assertRaises(BlueprintCodeError):
+            encode_blueprint(bad, request)
+        for locked, capacity in ((True, 100), (False, 79)):
+            with self.subTest(locked=locked):
+                request.locked_prototypes = {proto} if locked else set()
+                snapshot["lifts"][proto]["capacity"] = capacity
+                with self.assertRaises(BlueprintCodeError):
+                    encode_blueprint(bp, request)
+                failed = generate_request(request)
+                self.assertIsNone(failed["blueprint_code"])
+                self.assertIn("升降机", failed["blueprint_code_diagnostics"][0])
+                if locked:
+                    self.assertIn("尚未解锁", failed["blueprint_code_diagnostics"][0])
+                self.assertEqual([issue["code"] for issue in failed["report"]["issues"]], ["native_preview"])
+
     def test_elevated_deck_keeps_flow_and_requires_both_verified_lifts(self):
         request = lift_request()
         plan = layout_production(request)

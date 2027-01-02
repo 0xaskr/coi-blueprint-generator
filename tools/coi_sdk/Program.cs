@@ -6,7 +6,9 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using BpForge.Game;
 using Mafi;
+using Mafi.Base.Prototypes.Machines.PowerGenerators;
 using Mafi.Core;
+using Mafi.Core.Buildings.Farms;
 using Mafi.Core.Buildings.Storages;
 using Mafi.Core.Entities;
 using Mafi.Core.Entities.Static.Layout;
@@ -127,6 +129,13 @@ internal static partial class Program
             ? JsonSerializer.Deserialize<string[][]>(File.ReadAllText(translationFile))!
                 .Where(row => row.Length == 2).ToLookup(row => row[0], row => row[1], StringComparer.Ordinal)
             : Array.Empty<string>().ToLookup(s => s);
+        var machines = db.All<MachineProto>().OrderBy(p => p.Id.Value, StringComparer.Ordinal)
+            .ToDictionary(p => p.Id.Value, ExportMachine, StringComparer.Ordinal);
+        foreach (var generator in db.All<ElectricityGeneratorFromProductProto>())
+            machines.Add(generator.Id.Value, ExportGenerator(generator));
+        // 雨养农场没有机器配方绑定。灌溉农场还需指定肥料和肥力目标，不能沿用此配置。
+        foreach (var farm in db.All<FarmProto>().Where(f => !f.HasIrrigationAndFertilizerSupport))
+            machines.Add(farm.Id.Value, ExportRainfedFarm(farm, db.All<CropProto>().ToArray()));
         var document = new
         {
             schema = 1,
@@ -143,9 +152,7 @@ internal static partial class Program
                     type = p.Type.ToString(),
                     is_recyclable = p.IsRecyclable
                 }, StringComparer.Ordinal),
-            machines = db.All<MachineProto>()
-                .OrderBy(p => p.Id.Value, StringComparer.Ordinal)
-                .ToDictionary(p => p.Id.Value, ExportMachine, StringComparer.Ordinal),
+            machines,
             // 整图压缩也保留没有生产配方的设备。例如研究室与车辆厂。
             static_layouts = db.All<LayoutEntityProto>()
                 .Where(p => p.Layout.Ports.Length > 0)
@@ -215,6 +222,8 @@ internal static partial class Program
                 steam_build = "appmanifest_1594320.acf buildid",
                 products = "ProtosDb.All<ProductProto>, ProductProto.Type and IsRecyclable",
                 machines = "ProtosDb.All<MachineProto>, MachineRecipeBinding, and LayoutEntityProto public members",
+                generators = "ElectricityGeneratorFromProductProto: fixed operation, Duration, user-visible inputs and outputs, Layout.Ports.",
+                crops = "FarmProto.Recipes duration, CropProto.GetProductProduced at nominal fertility, Farm.CROP_SLOTS_COUNT. Actual harvest depends on fertility and rainfall.",
                 mini_zips = "ProtosDb.All<MiniZipperProto>, Layout.Ports and Layout.GetOccupiedTilesRelative. Shape keys omit IoPortShape_.",
                 transport_only = "IoPortTemplate.Spec.CanOnlyConnectToTransports",
                 max_port_per_60 = "IoPort.MAX_TRANSFER_PER_TICK.Value * SimStep.STEPS_PER_SECOND * 60. Upper bound per port, independent of transport tier.",
@@ -244,6 +253,73 @@ internal static partial class Program
         if (!shape.StartsWith(prefix, StringComparison.Ordinal) || shape.Length == prefix.Length)
             throw new InvalidDataException($"无法规范化 MiniZip 端口形状 {shape}");
         return shape[prefix.Length..];
+    }
+
+    private static object ExportGenerator(ElectricityGeneratorFromProductProto generator)
+    {
+        // 每个实物方向只有一个端口。电力和直接产生的空气污染没有物流口。
+        string[] Ports(ProductProto product, string direction) =>
+            product is VirtualProductProto ? Array.Empty<string>() :
+            [generator.Layout.Ports.Single(p => p.Spec.Type.ToString() == direction).Name.ToString()];
+
+        var inputs = generator.AllUserVisibleInputs.ToArray();
+        var outputs = generator.AllUserVisibleOutputs.ToArray();
+        var operation = new
+        {
+            inputs = inputs.ToDictionary(i => i.Product.Id.Value, i => Ports(i.Product, "Input")),
+            outputs = outputs.ToDictionary(i => i.Product.Id.Value, i => Ports(i.Product, "Output")),
+            cycle = new
+            {
+                seconds = generator.Duration.Seconds.ToDouble(),
+                inputs = inputs.ToDictionary(i => i.Product.Id.Value, i => i.Quantity.Value),
+                outputs = outputs.ToDictionary(i => i.Product.Id.Value, i => i.Quantity.Value),
+                power_kw = 0
+            }
+        };
+        return new
+        {
+            rotations = ExportGeometry(generator),
+            reflections = generator.CannotBeReflected ? Array.Empty<object>() : ExportGeometry(generator, true),
+            fixed_recipe = true,
+            recipes = new Dictionary<string, object> { [generator.Id.Value] = operation }
+        };
+    }
+
+    private static object ExportRainfedFarm(FarmProto farm, CropProto[] crops)
+    {
+        var recipes = new Dictionary<string, object>(StringComparer.Ordinal);
+        foreach (var recipe in farm.Recipes)
+        {
+            var product = recipe.AllUserVisibleOutputs.ToArray().Single().Product;
+            var crop = crops.Single(c => !c.RequiresGreenhouse && c.ProductProduced.Product == product);
+            var harvest = crop.GetProductProduced(farm);
+            var shape = product.Type.ToString() switch
+            {
+                "LooseProductProto" => "IoPortShape_LooseMaterialConveyor",
+                "CountableProductProto" => "IoPortShape_FlatConveyor",
+                _ => throw new InvalidDataException($"未知农作物运输类型 {product.Type}")
+            };
+            var port = farm.Layout.Ports.Single(p => p.Shape.Id.Value == shape && p.Spec.Type.ToString() == "Output");
+            var inputs = new Dictionary<string, int>();
+            recipes.Add(crop.Id.Value, new
+            {
+                inputs,
+                outputs = new Dictionary<string, string[]> { [product.Id.Value] = [port.Name.ToString()] },
+                cycle = new
+                {
+                    seconds = recipe.Duration.Seconds.ToDouble(), inputs,
+                    outputs = new Dictionary<string, int> { [product.Id.Value] = harvest.Quantity.Value },
+                    power_kw = 0
+                }
+            });
+        }
+        return new
+        {
+            rotations = ExportGeometry(farm),
+            reflections = farm.CannotBeReflected ? Array.Empty<object>() : ExportGeometry(farm, true),
+            crop_slots = Farm.CROP_SLOTS_COUNT,
+            recipes
+        };
     }
 
     private static object ExportMachine(MachineProto machine)
@@ -544,13 +620,31 @@ internal static partial class Program
         }
 
         var stored = item.GetString("StorageStoredProduct");
+        // GetCropSchedule 会过滤当前未解锁的作物。离线读回按记录验证，进度约束由规划端核对。
+        var crops = proto is FarmProto
+            ? item.GetOptionProtoArray<CropProto>("CropSchedule", unlockedOnly: false)?.ToArray()
+                .Select(c => c.HasValue ? c.Value.Id.Value : null).ToArray()
+            : null;
         return new
         {
             id = proto.Id.Value,
             storedProduct = stored.HasValue ? stored.Value : null,
+            storageSettings = stored.HasValue ? new
+            {
+                importPriority = item.GetInt("StorageImportPriority"),
+                exportPriority = item.GetInt("StorageExportPriority"),
+                importUntil = item.GetPercent("StorageImportUntilPercent")?.RawValue,
+                exportFrom = item.GetPercent("StorageExportFromPercent")?.RawValue,
+                transportFrom = item.GetPercent("StorageTransportFromPercent")?.RawValue,
+                transportUntil = item.GetPercent("StorageTransportUntilPercent")?.RawValue,
+                inputDisabled = item.IsLogisticsInputDisabled,
+                outputDisabled = item.IsLogisticsOutputDisabled,
+                allowNonAssignedOutput = item.AllowNonAssignedOutput,
+            } : null,
             originalId = item.OriginalEntityId?.Value,
             transform = transform.HasValue ? ExportTransform(transform.Value) : null,
             recipes,
+            cropSchedule = crops,
             pillars = item.Pillars?.ToArray().Select(pt => new { x = pt.X, y = pt.Y }).ToArray(),
             transport = trajectory.HasValue ? ExportTrajectory(trajectory.Value) : null
         };

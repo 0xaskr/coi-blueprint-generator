@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from . import inlets
 from .blueprint import Blueprint, Connection, Entity, Port
 from .geometry import GeometryIssue, GeometryValidator
 from .elevation import external_spans
@@ -106,6 +107,10 @@ def is_game_rule_package(request: PlanningRequest) -> bool:
 def _layout_native(
     request: PlanningRequest, plan: ProductionPlan, options: LayoutOptions, snapshot: Mapping[str, Any], *, shared=False,
 ) -> Blueprint:
+    original = request
+    if options.auto_size:
+        request = inlets.prepare(request, plan)
+        snapshot = request.prototype_snapshot
     entities, _ = _build_entities(request, plan, options, template_ports=False)
     blueprint = Blueprint(options.width, options.length, options.height, entities)
     network = build_network(request, plan, entities, snapshot, shared=shared)
@@ -140,6 +145,17 @@ def _layout_native(
                                          + stats.get("dense_joins", 0) + stats.get("dense_moves", 0))
             stats["total_feasible"] = stats["feasible"]
     if options.auto_size and entities:
+        if diagnostics and not blueprint.connections:
+            # 失败预览按实际占格换行。大设备不可绕回同一格，高位口也要计入预览层数。
+            x = y = row_height = 0
+            for entity in blueprint.entities:
+                if x and x + entity.width > options.width:
+                    x, y, row_height = 0, y + row_height + options.gap, 0
+                entity.x, entity.y = x, y
+                x += entity.width + options.gap
+                row_height = max(row_height, entity.length)
+                for port in entity.ports:
+                    blueprint.height = max(blueprint.height, entity.z + port.offset[2] + 1)
         size = footprint(blueprint)
         blueprint.width = size["x"] + size["width"]
         blueprint.length = size["y"] + size["length"]
@@ -147,7 +163,43 @@ def _layout_native(
         blueprint.metadata.update(layout_mode="native_preview", native_diagnostics=diagnostics)
     else:
         blueprint.metadata["layout_mode"] = "native_snapshot"
+        if request is not original:
+            _restore_inlets(original, plan, options, blueprint)
     return blueprint
+
+
+def _physical_network(request, plan, options, blueprint, *, restore=False):
+    shared = blueprint.metadata.get("shared_ports", False)
+    entities, _ = _build_entities(request, plan, options, template_ports=False)
+    trees = "trunk_trees" in blueprint.metadata
+    single = blueprint.metadata.get("single_trunk", False)
+    if type(single) is not bool or (single and not trees) or (trees and (
+            not options.auto_size or "shared_feeds" in blueprint.metadata or "lift_spans" in blueprint.metadata)):
+        raise ValueError("干线与端口模式不一致")
+    network = build_network(request, plan, entities, request.prototype_snapshot, shared=shared, single=single,
+                            feeds=blueprint.metadata.get("shared_feeds", ()), docked=options.auto_size and request.buffer_io)
+    if network.diagnostics:
+        return network
+    if trees:
+        from .trunks import expand
+
+        network = expand(network, request, blueprint.metadata["trunk_trees"])
+    if "lift_spans" in blueprint.metadata:
+        from .lifts import expand
+
+        network = expand(network, request, blueprint.metadata["lift_spans"])
+    inlets.expand(network, request, blueprint if restore else None)
+    return network
+
+
+def _restore_inlets(request, plan, options, blueprint):
+    try:
+        network = _physical_network(request, plan, options, blueprint, restore=True)
+        error = verify_network(blueprint, network) or check_contacts(blueprint, request.prototype_snapshot)
+    except ValueError as exc:
+        error = str(exc)
+    if error:
+        blueprint.metadata.update(layout_mode="native_preview", native_diagnostics=[error])
 
 
 def native_layout_diagnostic(request: PlanningRequest, blueprint: Blueprint) -> str | None:
@@ -171,28 +223,10 @@ def native_layout_diagnostic(request: PlanningRequest, blueprint: Blueprint) -> 
             return "蓝图边界与设备和线路的实际包围盒不一致"
     elif (blueprint.width, blueprint.length) != (options.width, options.length):
         return "蓝图地块与请求不一致"
-    entities, _ = _build_entities(request, plan, options, template_ports=False)
-    trees = "trunk_trees" in blueprint.metadata
-    single = blueprint.metadata.get("single_trunk", False)
-    if type(single) is not bool or (single and not trees) or (trees and (
-            not options.auto_size or "shared_feeds" in blueprint.metadata or "lift_spans" in blueprint.metadata)):
-        return "干线与端口模式不一致"
-    network = build_network(request, plan, entities, snapshot, shared=shared, single=single,
-                            feeds=blueprint.metadata.get("shared_feeds", ()))
-    if trees:
-        from .trunks import expand
-
-        try:
-            network = expand(network, request, blueprint.metadata["trunk_trees"])
-        except ValueError as exc:
-            return str(exc)
-    if "lift_spans" in blueprint.metadata:
-        from .lifts import expand
-
-        try:
-            network = expand(network, request, blueprint.metadata["lift_spans"])
-        except ValueError as exc:
-            return str(exc)
+    try:
+        network = _physical_network(request, plan, options, blueprint)
+    except ValueError as exc:
+        return str(exc)
     issue = verify_network(blueprint, network)
     if issue:
         return issue
@@ -297,9 +331,12 @@ def _best_layout(request):
     from .trunk_search import search
     from .flow_search import _score
 
-    entities, _ = _build_entities(request, shared, options, template_ports=False)
-    network = build_network(request, shared, entities, snapshot, shared=True, single=True)
-    proposal = search(request, network, budget)
+    prepared = inlets.prepare(request, shared)
+    entities, _ = _build_entities(prepared, shared, options, template_ports=False)
+    network = build_network(prepared, shared, entities, prepared.prototype_snapshot, shared=True, single=True)
+    proposal = search(prepared, network, budget)
+    if proposal and prepared is not request:
+        _restore_inlets(request, shared, options, proposal)
     if not proposal:
         return _standard_layout(request)
     if len(entities) > 6 or len(network.links) > 24:
@@ -400,6 +437,8 @@ def generate_request(request: PlanningRequest) -> dict[str, Any]:
                 else:
                     result["blueprint_code"] = encoded.code
                     result["surface"] = encoded.surface.to_dict()
+                    if encoded.storage_logistics:
+                        result["storage_logistics"] = encoded.storage_logistics
                     result["blueprint_code_diagnostics"] = list(encoded.diagnostics)
             elif report_dict["valid"]:
                 result["blueprint_code_diagnostics"] = [

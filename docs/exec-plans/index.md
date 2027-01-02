@@ -12,6 +12,12 @@
 
 [completed/](completed/) 保留已完成、取消或被取代的计划及其验证记录。
 
+- [柴油发电机、农场与高位进料口](completed/farm-ports.md) · 2027-01-02 已完成，复测发电与柴油联产、土生产线。
+- [刷新恢复工作台目标](completed/restore-targets.md) · 2027-01-02 已完成，覆盖编辑后直接刷新、科技同步和恢复示例。
+- [外供只抵扣内部需求](completed/external-supply.md) · 2027-01-02 已完成，统一生产规划和生成时的自动选方。
+- [多源物料流量精度](completed/flow-precision.md) · 2027-01-02 已完成，覆盖维护 I 480/min 的舍入残差和端口冲突。
+- [厂区四边铺面](completed/concrete-border.md) · 2027-01-02 已完成，覆盖旧图升级、分块与原版读回。
+- [厂界仓库卡车优先级](completed/storage-logistics.md) · 2027-01-02 已完成，按仓库用途自动设置并核对原版读回。
 - [接入 Agent First 与混凝土铺面](completed/concrete-surface.md) · 2027-01-02 已完成，附应用、归档和原版读回结果。
 
 ## 执行与交接

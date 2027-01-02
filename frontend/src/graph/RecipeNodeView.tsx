@@ -3,7 +3,7 @@ import { ArrowsRightLeftIcon, BoltIcon, ChartPieIcon, Squares2X2Icon } from '@he
 import { Handle, Position, useStore, useUpdateNodeInternals, type NodeProps } from '@xyflow/react'
 import { useContext, useState } from 'react'
 import { color, MachineIcon, ProductIcon } from '../Icons'
-import { fmt, machine, materialName, percent, recipeInfo } from '../model'
+import { fmt, fmtRate, machine, materialName, percent, recipeInfo } from '../model'
 import HandleList from './HandleList'
 import { Highlight } from './highlight'
 import type { PortNode, RecipeNode } from './network'
@@ -85,7 +85,7 @@ export function PortNodeView({ data: { product, label, rate, vertical } }: NodeP
       onClick={() => show(product)}>
       <ProductIcon id={product} size={36} />
       <span className="text-left leading-tight">{materialName(product)}
-        <strong className="block mt-1" style={{ color: color(product) }}>{fmt(rate)} / 分钟</strong>
+        <strong className="block mt-1" style={{ color: color(product) }}>{fmtRate(product, rate)}</strong>
       </span>
     </button>
     {label !== '净输出' && <Handle id={product} type="source" isConnectable={false}

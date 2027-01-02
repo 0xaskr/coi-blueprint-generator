@@ -186,7 +186,8 @@ class Layout:
 
     def for_paving(self):
         # 旧蓝图能有负坐标，库 7 的地表原点却会按 UInt16 读回。必要时整厂同移。
-        dx, dy = (-v if not 0 <= v <= 65535 else 0 for v in self.bounds[:2])
+        border = ConcreteSurface.BORDER
+        dx, dy = (border - v if not 0 <= v - border <= 65535 else 0 for v in self.bounds[:2])
         if not (dx or dy):
             return self
 
@@ -216,7 +217,7 @@ def repack(code, snapshot):
         raise ValueError("本地原型快照早于蓝图写入版本")
     factory = Factory(snapshot)
     start = Layout(factory, original.records)
-    if original.surface and original.surface != ConcreteSurface.cover(*start.bounds[:2], *start.size):
+    if original.surface and not original.surface.matches_box(*start.bounds[:2], *start.size):
         raise ValueError("原有混凝土范围与厂区不匹配，保留自定义地表，未执行压缩")
     outside = start.outside()
     best = compact(start, deep=True, accept=lambda option: outside <= option.outside()).for_paving()
@@ -246,12 +247,13 @@ def repack(code, snapshot):
 def _rebuild(blueprint, original, layout):
     """把游戏坐标变换还原为工作台左上原点。保留每条边的流量和逻辑口身份。"""
     left, _, _, top = layout.bounds
+    old_left, _, _, old_top = original.bounds
     offsets = {}
     entities = []
     for i, entity in enumerate(blueprint.entities):
         x, y = original.records[i].transform[:2]
         u, v = layout.records[i].transform[:2]
-        dx, dy = u-x-left, y-v+top+1-blueprint.length
+        dx, dy = (u-left) - (x-old_left), (top-v) - (old_top-y)
         entities.append(replace(entity, x=entity.x+dx, y=entity.y+dy))
         offsets[entity.id] = dx, dy
 

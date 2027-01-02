@@ -11,7 +11,8 @@ from coi_blueprint.junctions import expand
 from coi_blueprint.layout import generate_from_dict, generate_request
 from coi_blueprint.library import LibraryBlueprint
 from coi_blueprint.native import Network, layout_production
-from coi_blueprint.production import PlanningRequest
+from coi_blueprint.production import PlanningRequest, plan_from_dict
+from tests.blueprint_config import configs
 from tests.test_junctions import request_with_junctions
 from tests.test_native_layout import buffered_request
 from tools.compare_layouts import comparison_request
@@ -21,6 +22,16 @@ def boundary(bp):
     used = {(c.source_entity, c.source_port) for c in bp.connections}
     used.update((c.target_entity, c.target_port) for c in bp.connections)
     return [(e, p) for e in bp.entities for p in e.ports if (e.id, p.id) not in used]
+
+
+def progress_with_prerequisites(*research):
+    from coi_blueprint.game_data import load_rule_package
+
+    nodes = {n["id"]: n for n in load_rule_package().prototype_snapshot["research"]}
+    tech = list(research)
+    for node in tech:
+        tech.extend(parent for parent in nodes[node]["parents"] if parent not in tech)
+    return {"completed_tech": tech}
 
 
 def collect(rates, side="inputs", locked=(), balance=False):
@@ -122,6 +133,38 @@ class SharedStorageTests(unittest.TestCase):
 
 
 class BufferTests(unittest.TestCase):
+    def test_automatic_truck_settings_follow_actual_boundary_roles(self):
+        data = dict(buffered_request(), external_supply={"Water": 80}, layout_iterations=300)
+        result = generate_from_dict(data)
+        # 客户端自带的偏好不能覆盖自动策略。
+        supplied = {"inputs": {"priority": 1, "percent": 10}, "outputs": {"priority": 15, "percent": 90}}
+        other = generate_from_dict(dict(data, preferences={"storage_logistics": supplied}))
+        self.assertEqual(result["blueprint_code"], other["blueprint_code"])
+        expected = {"Water": ("inputs", 9, 100), "B": ("outputs", 9, 0), "C": ("byproducts", 8, 0)}
+        entities = result["blueprint"]["entities"]
+        self.assertEqual(len(result["storage_logistics"]), 3)
+        for i, (ints, bools, fields, _, _) in enumerate(configs(LibraryBlueprint(result["blueprint_code"]))):
+            if "StorageStoredProduct" not in fields:
+                self.assertFalse(any(key.startswith("Storage") for key in ints))
+                self.assertFalse(bools)
+                continue
+            role, priority, percent = expected[fields["StorageStoredProduct"]]
+            self.assertEqual(result["storage_logistics"][entities[i]["id"]],
+                             dict(role=role, priority=priority, percent=percent))
+            incoming = role == "inputs"
+            self.assertEqual(ints, dict(StorageImportUntilPercent=percent*1000, StorageExportFromPercent=percent*1000,
+                                        StorageTransportFromPercent=0, StorageTransportUntilPercent=100000,
+                                        StorageImportPriority=8, StorageExportPriority=priority-1))
+            self.assertEqual(bools, dict(IsLogisticsInputDisabled=not incoming,
+                                         IsLogisticsOutputDisabled=incoming, AllowNonAssignedOutput=False))
+        # 同一种产物改成显式目标时，自动恢复成品仓的外运优先级。
+        both = generate_from_dict(dict(data, targets={"B": 1, "C": 2}))
+        self.assertTrue(both["blueprint_code"], both["blueprint_code_diagnostics"])
+        exported = {fields["StorageStoredProduct"]: ints["StorageExportPriority"]
+                    for ints, _, fields, _, _ in configs(LibraryBlueprint(both["blueprint_code"]))
+                    if "StorageStoredProduct" in fields}
+        self.assertEqual(exported, {"B": 8, "C": 8, "Water": 8})
+
     def test_legacy_opt_out_cannot_remove_any_storage_class_from_the_export(self):
         data = buffered_request()
         data.update(external_supply={"Water": 80}, layout_iterations=300,
@@ -178,6 +221,8 @@ class BufferTests(unittest.TestCase):
         stores = [e.metadata for e, p in boundary(bp) if p.material == "Water"]
         self.assertCountEqual([(m["buffer_side"], round(m["buffer_rate"], 6)) for m in stores],
                               [("inputs", 10), ("outputs", 20)])
+        water = [result["storage_logistics"][e.id] for e in bp.entities if e.metadata.get("stored_product") == "Water"]
+        self.assertCountEqual([(s["role"], s["percent"]) for s in water], [("inputs", 100), ("outputs", 0)])
         request = PlanningRequest.from_dict(data)
         plan = layout_production(request, shared=bp.metadata.get("shared_ports", False))
         self.assertIsNone(boundary_diagnostic(bp, request, plan))
@@ -238,15 +283,11 @@ class BufferTests(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("COI_LOCAL_INTEGRATION") == "1", "需要本机构建和仓库快照")
     def test_ore_selection_reaches_furnace_and_slag_storage(self):
-        from coi_blueprint.game_data import load_rule_package
-
-        nodes = {n["id"]: n for n in load_rule_package().prototype_snapshot["research"]}
-        tech = ["ResearchTradeDock", "ResearchVehicleAndMining", "ResearchTransportsLifts",
-                "ResearchTransportsBalancing", "ResearchConveyorBelts"]
-        for node in tech:
-            tech.extend(parent for parent in nodes[node]["parents"] if parent not in tech)
+        progress = progress_with_prerequisites("ResearchTradeDock", "ResearchVehicleAndMining",
+                                               "ResearchTransportsLifts", "ResearchTransportsBalancing",
+                                               "ResearchConveyorBelts")
         result = generate_from_dict({
-            "game_data": True, "progress": {"completed_tech": tech}, "layout_iterations": 3000,
+            "game_data": True, "progress": progress, "layout_iterations": 3000,
             "targets": {"Product_MechanicalParts": 12},
             "external_supply": {"Product_IronOre": 30, "Product_Coal": 12},
         })
@@ -257,6 +298,102 @@ class BufferTests(unittest.TestCase):
                          [("IronSmeltingT1Coal",)])
         self.assertCountEqual([r.product for r in records if r.product],
                               ["Product_IronOre", "Product_Coal", "Product_Slag", "Product_MechanicalParts"])
+
+    @unittest.skipUnless(os.environ.get("COI_LOCAL_INTEGRATION") == "1", "需要本机原版科技树")
+    def test_generator_tier_is_checked_separately_from_fuel_recipe(self):
+        power = "Product_Virtual_Electricity"
+        data = dict(game_data=True, targets={power: 800}, external_supply={"Product_Diesel": 3},
+                    progress=progress_with_prerequisites("ResearchCrudeOilDistillation"))
+        result = plan_from_dict(dict(data, locked_recipes={power: "DieselGenerator"}))
+        self.assertTrue(result["feasible"])
+        self.assertEqual(result["external_inputs"], data["external_supply"])
+        self.assertEqual(result["net_outputs"][power], 800)
+        blocked = plan_from_dict(dict(data, locked_recipes={power: "DieselGeneratorT2"}))
+        self.assertFalse(blocked["feasible"])
+        self.assertTrue(any("尚未解锁" in text and "大型发电机" in text for text in blocked["diagnostics"]))
+        self.assertTrue(any("800 kW" in text for text in blocked["diagnostics"]))
+
+    @unittest.skipUnless(os.environ.get("COI_LOCAL_INTEGRATION") == "1", "需要本机构建和仓库快照")
+    def test_diesel_108_distillation_routes(self):
+        progress = progress_with_prerequisites(
+            "ResearchCrudeOilDistillation", "ResearchPipeTransports", "ResearchPipeTransportsT2",
+            "ResearchTransportsLifts", "ResearchTransportsBalancing", "ResearchConveyorBelts",
+            "ResearchThermalDesalinationBasic", "ResearchUndergroundWater")
+        feed = {"Product_CrudeOil": 400, "Product_Coal": 400}
+        locked = {"Product_Diesel": "CrudeOilRefiningT2"}
+        products = {"Product_Diesel": 108, "Product_HeavyOil": 36, "Product_LightOil": 90, "Product_SourWater": 54}
+        stage_i = ("DistillationTowerT1", ("CrudeOilRefiningT1",))
+        stage_ii = ("DistillationTowerT2", ("CrudeOilRefiningT2",))
+        towers = {stage_i: 3, stage_ii: 3}
+
+        def check(supply, locks, inputs, outputs, distillers, max_area):
+            request = {
+                "game_data": True, "progress": progress, "layout_iterations": 30_000,
+                "targets": {"Product_Diesel": 108}, "external_supply": supply, "locked_recipes": locks,
+            }
+            result = generate_from_dict(request)
+            self.assertTrue(result["blueprint_code"], result["blueprint_code_diagnostics"])
+            plan = result["plan"]
+            self.assertEqual(plan["recipe_runs"], plan_from_dict(request)["recipe_runs"])
+            self.assertEqual(plan["external_inputs"], inputs)
+            self.assertEqual({k: v for k, v in plan["net_outputs"].items() if "Virtual" not in k}, outputs)
+            records = LibraryBlueprint(result["blueprint_code"]).records
+            self.assertEqual(Counter((r.prototype, r.recipes) for r in records if "Distill" in r.prototype),
+                             distillers)
+            self.assertCountEqual([r.product for r in records if r.product], [*inputs, *outputs])
+            self.assertLessEqual(result["footprint"]["area"], max_area)
+
+        with self.subTest(route="automatic"):
+            check(feed, {}, {"Product_CrudeOil": 180, "Product_Coal": 16.875}, products, towers, 494)
+        with self.subTest(route="partial_medium_oil"):
+            check({**feed, "Product_MediumOil": 48}, {},
+                  {"Product_CrudeOil": 120, "Product_Coal": 13.125, "Product_MediumOil": 48},
+                  {**products, "Product_HeavyOil": 24, "Product_SourWater": 36},
+                  {stage_i: 2, stage_ii: 3}, 460)
+        with self.subTest(route="full_medium_oil"):
+            check({**feed, "Product_MediumOil": 144}, {},
+                  {"Product_Coal": 5.625, "Product_MediumOil": 144},
+                  {"Product_Diesel": 108, "Product_LightOil": 90}, {stage_ii: 3}, 289)
+        with self.subTest(route="locked_basic"):
+            check(feed, {"Product_Diesel": "DieselDistillationBasic"}, {"Product_CrudeOil": 240, "Product_Coal": 24},
+                  {"Product_Diesel": 108, "Product_WasteWater": 60},
+                  {("BasicDieselDistiller", ("DieselDistillationBasic",)): 4}, 323)
+        with self.subTest(route="stage_ii_external_water"):
+            check({**feed, "Product_Water": 40}, locked,
+                  {"Product_CrudeOil": 180, "Product_Coal": 16.875, "Product_Water": 27}, products, towers, 504)
+        with self.subTest(route="stage_ii_desalination"):
+            # 手动锁定海水淡化的初级塔，柴油仍由阶段 II 生产。
+            check(feed, dict(locked, Product_Water="WaterDesalinationBasic"),
+                  {"Product_CrudeOil": 180, "Product_Coal": 21.375},
+                  {**products, "Product_Brine": 18},
+                  {**towers, ("BasicDieselDistiller", ("WaterDesalinationBasic",)): 1}, 644)
+
+    @unittest.skipUnless(os.environ.get("COI_LOCAL_INTEGRATION") == "1", "需要本机构建和仓库快照")
+    def test_maintenance_480_without_explicit_supply(self):
+        progress = progress_with_prerequisites(
+            "ResearchCrudeOilDistillation", "ResearchMaintenanceDepot", "ResearchPipeTransportsT2",
+            "ResearchTransportsLifts", "ResearchTransportsBalancing", "ResearchConveyorBelts",
+            "ResearchUndergroundWater")
+        result = generate_from_dict({
+            "game_data": True, "progress": progress, "layout_iterations": 30_000,
+            "targets": {"Product_Virtual_MaintenanceT1": 480},
+        })
+        self.assertTrue(result["blueprint_code"], result["blueprint_code_diagnostics"])
+        plan = result["plan"]
+        self.assertEqual(plan["net_outputs"]["Product_Virtual_MaintenanceT1"], 480)
+        bp = Blueprint.from_dict(result["blueprint"])
+        kilns = [e.id for e in bp.entities if e.prototype == "CharcoalMaker"]
+        self.assertEqual(len(kilns), 4)
+        self.assertCountEqual([c.source_entity for c in bp.connections
+                               if c.material == "Product_Coal" and c.source_entity in kilns], kilns)
+        exhaust = [c for c in bp.connections if c.material == "Product_Exhaust"
+                   and bp.entity(c.target_entity).prototype == "SmokeStack"]
+        self.assertEqual(len(exhaust), 8)
+        self.assertAlmostEqual(sum(c.flow for c in exhaust), plan["gross_rates"]["Product_Exhaust"], places=8)
+        records = LibraryBlueprint(result["blueprint_code"]).records
+        self.assertCountEqual([r.product for r in records if r.product],
+                              ["Product_CopperOre", "Product_IronOre", "Product_Wood",
+                               "Product_Slag", "Product_WasteWater"])
 
     @unittest.skipUnless(os.environ.get("COI_LOCAL_INTEGRATION") == "1", "需要本机构建和仓库快照")
     def test_steel_internal_molten_and_local_exhaust(self):

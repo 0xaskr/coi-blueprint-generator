@@ -25,7 +25,61 @@ def shared_request(completed=None):
 
 
 class ProductionTests(unittest.TestCase):
-    def test_explicit_feed_wins_over_cheaper_automatic_feed_for_an_intermediate(self):
+    def test_generator_power_is_continuous_and_fuel_is_per_cycle(self):
+        power = "Product_Virtual_Electricity"
+        request = {
+            "rules": {"machines": [{"id": "generator"}],
+                      "recipes": [{"id": "generate", "machine": "generator", "cycle_seconds": 20,
+                                   "inputs": {"fuel": 1}, "outputs": {power: 800, "exhaust": 2}}]},
+            "targets": {power: 801}, "external_supply": {"fuel": 6},
+        }
+        result = plan_from_dict(request)
+        self.assertTrue(result["feasible"])
+        self.assertEqual(result["recipe_runs"][0]["machine_count"], 2)
+        self.assertAlmostEqual(result["external_inputs"]["fuel"], 3 * 801/800)
+        self.assertAlmostEqual(result["net_outputs"]["exhaust"], 6 * 801/800)
+
+    def test_diesel_108_automatic_and_locked_distillation(self):
+        # 同一组外供上限下，只有分段蒸馏需要锅炉供汽。数量均按每分钟计。
+        request = {
+            "rules": {
+                "machines": [{"id": "basic"}, {"id": "boiler"},
+                             {"id": "tower1", "tech": "advanced"}, {"id": "tower2", "tech": "advanced"}],
+                "recipes": [
+                    {"id": "basic", "machine": "basic", "inputs": {"crude": 60, "coal": 6},
+                     "outputs": {"diesel": 27, "wastewater": 15}},
+                    {"id": "steam", "machine": "boiler", "inputs": {"water": 48, "coal": 30},
+                     "outputs": {"steam": 48}},
+                    {"id": "stage1", "machine": "tower1", "inputs": {"crude": 60, "steam": 6},
+                     "outputs": {"medium": 48, "heavy": 12, "sour_water": 18}},
+                    {"id": "stage2", "machine": "tower2", "inputs": {"medium": 48, "steam": 3},
+                     "outputs": {"diesel": 36, "light": 30}},
+                ],
+            },
+            "targets": {"diesel": 108},
+            "external_supply": {"crude": 400, "coal": 400, "water": 40},
+            "progress": {"completed_tech": ["advanced"]},
+        }
+        locked = dict(request, locked_recipes={"diesel": "stage2"})
+        staged = plan_from_dict(request)
+        self.assertTrue(staged["feasible"])
+        self.assertEqual(staged["machines_by_type"], {"tower1": 3, "tower2": 3, "boiler": 1})
+        self.assertEqual(staged["external_inputs"], {"crude": 180, "coal": 16.875, "water": 27})
+        self.assertEqual(staged["net_outputs"], {"diesel": 108, "heavy": 36, "light": 90, "sour_water": 54})
+        self.assertEqual(plan_from_dict(locked)["recipe_runs"], staged["recipe_runs"])
+        for change in ({"progress": {"completed_tech": []}}, {"locked_recipes": {"diesel": "basic"}},
+                       {"external_supply": {"crude": 400, "coal": 400}}):
+            with self.subTest(change=change):
+                basic = plan_from_dict(dict(request, **change))
+                self.assertTrue(basic["feasible"])
+                self.assertEqual(basic["machines_by_type"], {"basic": 4})
+                self.assertEqual(basic["external_inputs"], {"crude": 240, "coal": 24})
+                self.assertEqual(basic["net_outputs"], {"diesel": 108, "wastewater": 60})
+        unavailable = plan_from_dict(dict(locked, progress={"completed_tech": []}))
+        self.assertFalse(unavailable["feasible"])
+        self.assertEqual(unavailable["shortfalls"], {"diesel": 108})
+
+    def test_external_supply_offsets_demand_without_promoting_a_recipe(self):
         request = {
             "rules": {
                 "machines": [{"id": "unit"}],
@@ -41,6 +95,22 @@ class ProductionTests(unittest.TestCase):
             "targets": {"part": 1},
             "external_supply": {"ore": 3, "fuel": 1},
         }
+        for supply in ({}, {"ore": 3, "fuel": 1}, {"ore": 2}, {"ore": 0}):
+            with self.subTest(supply=supply):
+                automatic = plan_from_dict(dict(request, external_supply=supply))
+                self.assertTrue(automatic["feasible"])
+                self.assertEqual(automatic["external_inputs"], {"other": .5, "fuel": .5})
+                self.assertEqual(automatic["net_outputs"], {"part": 1})
+        for amount in (1, 2, 5):
+            with self.subTest(amount=amount):
+                partial = plan_from_dict(dict(request, external_supply={"ore": 3, "liquid": amount}))
+                expected = {"liquid": min(2, amount)}
+                if amount < 2:
+                    expected.update(other=.25, fuel=.25)
+                self.assertEqual(partial["external_inputs"], expected)
+                self.assertEqual(partial["machines_by_type"], {"unit": 2 if amount < 2 else 1})
+                self.assertEqual(partial["net_outputs"], {"part": 1})
+        request["locked_recipes"] = {"liquid": "primary"}
         result = plan_from_dict(request)
         self.assertEqual(result["external_inputs"], {"ore": 3, "fuel": 1})
         self.assertEqual(result["net_outputs"], {"part": 1, "residue": 1})
@@ -48,12 +118,30 @@ class ProductionTests(unittest.TestCase):
         self.assertFalse(limited["feasible"])
         self.assertEqual(limited["shortfalls"], {"ore": 1})
         self.assertNotIn("other", limited["external_inputs"])
-        for change in ({"locked_recipes": {"liquid": "cheap"}}, {"external_supply": {"ore": 0}},
-                       {"disabled_recipes": ["primary"]}):
-            with self.subTest(change=change):
-                alternative = plan_from_dict(dict(request, **change))
-                self.assertTrue(alternative["feasible"])
-                self.assertEqual(alternative["external_inputs"], {"other": .5, "fuel": .5})
+        disabled = plan_from_dict(dict(request, locked_recipes={}, disabled_recipes=["cheap"]))
+        self.assertEqual(disabled["external_inputs"], result["external_inputs"])
+
+    def test_fallback_does_not_treat_supplied_intermediate_as_a_shorter_recipe(self):
+        request = {
+            "rules": {
+                "machines": [{"id": "unit"}],
+                "recipes": [
+                    {"id": "unavailable", "machine": "unit", "inputs": {"missing": 1}, "outputs": {"part": 8}},
+                    {"id": "normal", "machine": "unit", "inputs": {"A": 1}, "outputs": {"part": 4}},
+                    {"id": "alternative", "machine": "unit", "inputs": {"B": 1}, "outputs": {"part": 2}},
+                    {"id": "make_a", "machine": "unit", "inputs": {"raw": 1}, "outputs": {"A": 1}},
+                    {"id": "make_b", "machine": "unit", "inputs": {"A": 1}, "outputs": {"B": 1}},
+                ],
+            },
+            "auto_external_materials": ["raw"],
+            "targets": {"part": 4},
+        }
+        for supply in ({}, {"B": 2}):
+            with self.subTest(supply=supply):
+                plan = plan_from_dict(dict(request, external_supply=supply))
+                self.assertTrue(plan["feasible"])
+                self.assertEqual(plan["external_inputs"], {"raw": 1})
+                self.assertEqual({row["recipe_id"] for row in plan["recipe_runs"]}, {"make_a", "normal"})
 
     def test_shared_intermediate_matches_hand_calculation(self):
         result = plan_from_dict(shared_request())

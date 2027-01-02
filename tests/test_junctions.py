@@ -7,8 +7,8 @@ from coi_blueprint.compact import _route
 from coi_blueprint.exact import exact_search
 from coi_blueprint.junctions import expand
 from coi_blueprint.layout import generate_from_dict
-from coi_blueprint.native import Link, Network, check_contacts
-from coi_blueprint.production import PlanningRequest
+from coi_blueprint.native import Link, Network, build_network, check_contacts
+from coi_blueprint.production import PlanningRequest, plan_production
 from coi_blueprint.prototypes import validate_snapshot
 from coi_blueprint.tree_search import assemble, squeeze
 from tests.test_native_layout import native_request
@@ -32,6 +32,37 @@ def request_with_junctions():
 
 
 class JunctionTests(unittest.TestCase):
+    def test_fractional_branches_use_unrounded_rates_and_one_physical_outlet(self):
+        data = request_with_junctions()
+        rules = data["rules"]
+        sink = rules["prototype_snapshot"]["machines"]["sink"]
+        rules["recipes"].pop()
+        data["targets"] = {}
+        # 五条支路各需 1/3。先舍入每条支路再相加会比总量少 2e-9。
+        for i in range(5):
+            product = f"part{i}"
+            data["targets"][product] = 1
+            rules["product_shapes"][product] = "Pipe"
+            rules["recipes"].append({"id": product, "machine": "sink",
+                                     "inputs": {"Water": 1}, "outputs": {product: 3}})
+            sink["recipes"][product] = {"inputs": {"Water": ["W"]}, "outputs": {product: ["S"]}}
+        request = PlanningRequest.from_dict(data)
+        plan = plan_production(request)
+        self.assertEqual(plan.to_dict()["internal_flow"]["Water"], 1.666666667)
+        entities = [Entity(r["recipe_id"], r["machine_id"], recipe=r["recipe_id"]) for r in plan.recipe_runs]
+        network = build_network(request, plan, entities, request.prototype_snapshot, shared=True)
+        self.assertFalse(network.diagnostics)
+        trunk, = [link for link in network.links if link.source == "z_producer@plan"]
+        self.assertAlmostEqual(trunk.rate, 5/3, places=14)
+        branches = [link for link in network.links if link.target in data["targets"]]
+        self.assertEqual(len(branches), 5)
+        for link in branches:
+            self.assertAlmostEqual(link.rate, 1/3, places=14)
+
+        plan.internal_flow["Water"] += 1e-8
+        invalid = build_network(request, plan, entities, request.prototype_snapshot, shared=True)
+        self.assertIn("未连接", " ".join(invalid.diagnostics))
+
     def test_direct_path_needs_permission_and_opposite_directions(self):
         a = Entity("a", "source", ports=[Port("out", direction=1)])
         b = Entity("b", "sink", x=1, ports=[Port("in", direction=3)])

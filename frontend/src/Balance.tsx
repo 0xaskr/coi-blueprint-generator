@@ -1,10 +1,10 @@
 import { MachineBadge, ProductIcon } from './Icons'
-import { fmt, machine, materialName, percent, type Plan, type Rates } from './model'
+import { fmtRate, machine, materialName, percent, type Plan, type Rates } from './model'
 
 export function Balance({ plan }: { plan: Plan }) {
   const { gross_rates, internal_flow, external_inputs, net_outputs } = plan
   const products = new Set([gross_rates, internal_flow, external_inputs, net_outputs].flatMap(Object.keys))
-  const rates = (items: Rates) => Object.entries(items).map(([id, v]) => materialName(id) + ' ' + fmt(v)).join('、') || '—'
+  const rates = (items: Rates) => Object.entries(items).map(([id, v]) => materialName(id) + ' ' + fmtRate(id, v, '')).join('、') || '—'
 
   return <div className="balance grow overflow-auto p-6">
     <h2>物料平衡 <span className="text-gray-400 text-sm font-normal">每分钟</span></h2>
@@ -13,7 +13,7 @@ export function Balance({ plan }: { plan: Plan }) {
         <tr key={id}>
           <th><span className="flex items-center gap-2"><ProductIcon id={id} />{materialName(id)}</span></th>
           {[gross_rates, external_inputs, internal_flow, net_outputs].map((values, i) =>
-            <td key={i}>{fmt(values[id] ?? 0)}</td>)}
+            <td key={i}>{fmtRate(id, values[id] ?? 0, '')}</td>)}
         </tr>)}</tbody>
     </table>
     <h2>生产设备</h2>

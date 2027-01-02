@@ -79,11 +79,11 @@ class ElevatedCodeTests(unittest.TestCase):
         route = LibraryReader(blobs["Trajectory"])
         self.assertEqual((route.point(), route.point()), ((-1, 0, 0), (1, 0, 0)))
         self.assertEqual([route.point() for _ in range(route.unsigned())],
-                         [(3, 1, 0), (3, 1, 2), (7, 1, 2), (7, 3, 2), (7, 3, 0)])
+                         [(4, 2, 0), (4, 2, 2), (8, 2, 2), (8, 4, 2), (8, 4, 0)])
         self.assertEqual(list(route.data), [])
         columns = LibraryReader(blobs["Pillars"])
         self.assertCountEqual([(columns.signed(), columns.signed()) for _ in range(columns.unsigned())],
-                              [(3, 1), (7, 3)])
+                              [(4, 2), (8, 4)])
         self.assertEqual(list(columns.data), [])
 
     def test_ground_pipe_writes_each_tile_only_when_required_by_snapshot(self):
@@ -91,7 +91,7 @@ class ElevatedCodeTests(unittest.TestCase):
         blobs = _read_transport(encode_blueprint(bp, request).code)
         columns = LibraryReader(blobs["Pillars"])
         self.assertEqual([(columns.signed(), columns.signed()) for _ in range(columns.unsigned())],
-                         [(3, 1), (3, 2), (3, 3)])
+                         [(4, 2), (4, 3), (4, 4)])
         request.prototype_snapshot["transport_geometry"]["PipeT3"]["needs_pillars_at_ground"] = False
         ground = encode_blueprint(bp, request).code
         self.assertEqual(_read_transport(ground), {"Trajectory": blobs["Trajectory"]})
@@ -124,8 +124,8 @@ class ElevatedCodeTests(unittest.TestCase):
         columns = LibraryReader(_read_transport(encode_blueprint(bp, request).code)["Pillars"])
         self.assertEqual(columns.unsigned(), 3)
         start, middle, end = [(columns.signed(), columns.signed()) for _ in range(3)]
-        self.assertEqual((start, end), ((3, 1), (15, 3)))
-        self.assertEqual(middle[1], 1)
+        self.assertEqual((start, end), ((4, 2), (16, 4)))
+        self.assertEqual(middle[1], 2)
         self.assertLessEqual(middle[0]-start[0], 9)
         self.assertLessEqual(end[0]-middle[0]+2, 9)
 
@@ -173,7 +173,7 @@ class ElevatedCodeTests(unittest.TestCase):
         bp = Blueprint.from_dict(generate_request(request)["blueprint"])
         _raise_pipe(bp, height=0)
         ground = encode_blueprint(bp, request).code
-        ground_tiles = [{"x": x, "y": bp.length-1-y} for x, y, z in bp.connections[0].path[1:-1]]
+        ground_tiles = [{"x": x+1, "y": bp.length-y} for x, y, z in bp.connections[0].path[1:-1]]
         _raise_pipe(bp, height=5, span=12)
         with TemporaryDirectory(prefix="coi-pipe-") as tmp:
             codes, output = Path(tmp) / "codes.json", Path(tmp) / "report.json"
@@ -198,7 +198,7 @@ class ElevatedCodeTests(unittest.TestCase):
         self.assertCountEqual(pipes["ground"]["pillars"], ground_tiles)
         pipe = pipes["pipe"]
         trajectory = pipe["transport"]
-        path = [(x, bp.length-1-y, z) for x, y, z in bp.connections[0].path[1:-1]]
+        path = [(x+1, bp.length-y, z) for x, y, z in bp.connections[0].path[1:-1]]
         self.assertEqual([(p["x"], p["y"], p["z"]) for p in trajectory["pivots"]],
                          [path[i] for i in (0, 5, 17, -6, -1)])
         self.assertEqual(trajectory["startDirection"], dict(x=-1, y=0, z=0))

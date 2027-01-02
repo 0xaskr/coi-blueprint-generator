@@ -12,6 +12,7 @@ from coi_blueprint.prototypes import validate_snapshot
 from coi_blueprint.repack import Factory, Layout, repack, tighten
 from coi_blueprint.seam import _cut, _supports, compact
 from coi_blueprint.server import _run_repack
+from tests.blueprint_config import configs, translated
 
 
 def sample():
@@ -33,7 +34,7 @@ def wrap(payload):
     return f"B{len(body)}:{body}"
 
 
-def fixture():
+def fixture(*, storage=False):
     out = BlobWriter()
     out.u(7)
     out.u(363)
@@ -43,9 +44,14 @@ def fixture():
     out.string("保留说明")
     out.u(3)
     for key, x in (("A", -2), ("B", 5), ("line", None)):
-        out.map({"GeneralPriority": 6}, out.i)
-        out.map({"IsBlueprint": 1}, out.u)
-        out.map({"Prototype": key}, out.string)
+        if storage and key == "B":
+            out.map({"StorageExportPriority": 3, "StorageExportFromPercent": 90000}, out.i)
+            out.map({"IsLogisticsInputDisabled": 0, "IsLogisticsOutputDisabled": 0}, out.u)
+            out.map({"Prototype": key, "StorageStoredProduct": "part"}, out.string)
+        else:
+            out.map({"GeneralPriority": 6}, out.i)
+            out.map({"IsBlueprint": 1}, out.u)
+            out.map({"Prototype": key}, out.string)
         out.map({"Recipes": ["first", "second"]} if key == "A" else {},
                 lambda seq: (out.u(len(seq)), [out.string(n) for n in seq]))
         blob = BlobWriter()
@@ -64,6 +70,13 @@ def fixture():
 
 
 class RepackTests(unittest.TestCase):
+    def test_compaction_keeps_imported_truck_settings(self):
+        code = fixture(storage=True)
+        before = LibraryBlueprint(code)
+        after = LibraryBlueprint(repack(code, sample())["blueprint_code"])
+        self.assertNotEqual(before.records[1].transform, after.records[1].transform)
+        self.assertEqual(list(configs(before))[1][:3], list(configs(after))[1][:3])
+
     def test_rigid_and_soft_arcs(self):
         graph = [{1: 50}, {2: 2}, {3: 50}, {}]
         self.assertEqual(set(_cut(graph, 0, 3, 4)), {0, 1})
@@ -80,15 +93,28 @@ class RepackTests(unittest.TestCase):
         self.assertEqual((new.version, new.save, new.description), ("0.7.7", 234, "保留说明"))
         self.assertEqual(new.records[0].recipes, ("first", "second"))
         self.assertIsNone(old.surface)
-        self.assertEqual(new.surface, ConcreteSurface(0, 1, 4, 2))
+        self.assertEqual(new.surface, ConcreteSurface(0, 0, 5, 3))
         self.assertEqual(result["surface"], new.surface.to_dict())
-        self.assertEqual(new.records[0].transform[:2], (0, 1))
+        self.assertEqual(new.records[0].transform[:2], (1, 1))
         self.assertEqual(LibraryBlueprint(new.write(old.records, surface=old.surface)).data, old.data)
         self.assertEqual(repack(result["blueprint_code"], sample())["blueprint_code"], result["blueprint_code"])
 
+    def test_upgrades_old_surface_once_and_preserves_offsets_when_possible(self):
+        doc = LibraryBlueprint(repack(fixture(storage=True), sample())["blueprint_code"])
+        for x, y in ((0, 0), (0, 6), (7, 0), (5, 4)):
+            with self.subTest(origin=(x, y)):
+                old = doc.write(translated(doc, x-1, y-1), surface=ConcreteSurface(x, y, 4, 2))
+                packed = repack(old, sample())
+                new = LibraryBlueprint(packed["blueprint_code"])
+                self.assertEqual(new.surface, ConcreteSurface(max(x-1, 0), max(y-1, 0), 5, 3))
+                self.assertEqual(new.records[0].transform[:2], (max(x, 1), max(y, 1)))
+                self.assertEqual(packed["before"], packed["after"])
+                self.assertEqual(list(configs(new))[1][:3], list(configs(doc))[1][:3])
+                self.assertEqual(repack(packed["blueprint_code"], sample())["blueprint_code"], packed["blueprint_code"])
+
     def test_rejects_custom_or_damaged_surface(self):
         doc = LibraryBlueprint(repack(fixture(), sample())["blueprint_code"])
-        custom = doc.write(doc.records, surface=ConcreteSurface(0, 1, 5, 2))
+        custom = doc.write(doc.records, surface=ConcreteSurface(0, 1, 5, 3))
         with self.assertRaisesRegex(ValueError, "自定义地表"):
             repack(custom, sample())
         for raw in (doc.data[:-1], doc.data + bytes(1), doc.data.replace(b"DefaultConcrete", b"AnotherConcrete")):
@@ -206,12 +232,9 @@ class RepackTests(unittest.TestCase):
             doc = LibraryBlueprint(saved)
             if name == "challenge":
                 paved = LibraryBlueprint(result["blueprint_code"])
-                # 旧图最低 Y 为 -2。加地表时整图北移两格，逐字节检查全部配置和几何。
-                def north(p):
-                    return (p[0], p[1]+2, *p[2:]) if p else ()
-                moved = [replace(r, transform=north(r.transform), pivots=tuple(map(north, r.pivots)),
-                                 pillars=tuple(map(north, r.pillars))) for r in doc.records]
-                self.assertEqual(paved.surface, ConcreteSurface(0, 0, 153, 95))
+                # 旧图的左下角为 (0, -2)，移到 (1, 1) 后留出四边。
+                moved = translated(doc, 1, 3)
+                self.assertEqual(paved.surface, ConcreteSurface(0, 0, 154, 96))
                 self.assertEqual(paved.data, LibraryBlueprint(doc.write(moved, surface=paved.surface)).data)
                 self.assertEqual(LibraryBlueprint(paved.write(doc.records, surface=None)).data, doc.data)
             board = Layout(factory, doc.records)

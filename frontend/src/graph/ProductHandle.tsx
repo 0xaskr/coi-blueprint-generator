@@ -1,6 +1,6 @@
 // Sextant app/factory/graph/handles/{RFHandle,ProductHandle}.tsx · adapted 2026-12-27 · GPL-3.0-only
 import { Handle, Position } from '@xyflow/react';
-import { fmt, materialName } from '../model'
+import { fmtRate, materialName } from '../model'
 import { ProductIcon, productBackground } from '../Icons'
 
 const handleStyle: React.CSSProperties = {
@@ -56,7 +56,7 @@ export function ProductHandle({ product, quantity, position, isInput, vertical, 
   const isLeft = position === Position.Left
   const handle = vertical ? <ProductIcon id={product} size={25}/> :
     <RFHandle product={product} position={position} isInput={isInput} productColor={productColor} />
-  const title = (isInput ? '消耗' : '产出') + materialName(product) + ' ' + fmt(quantity) + ' / 分钟'
+  const title = (isInput ? '消耗' : '产出') + materialName(product) + ' ' + fmtRate(product, quantity)
 
   return (
     <div
@@ -69,7 +69,7 @@ export function ProductHandle({ product, quantity, position, isInput, vertical, 
     >
       {isLeft && handle}
       <button className="nodrag flex-1 min-w-4 py-2 px-1 text-center font-semibold" title={title}
-        aria-label={title} onClick={onShow}>{fmt(quantity)}</button>
+        aria-label={title} onClick={onShow}>{fmtRate(product, quantity, '')}</button>
       {!isLeft && handle}
     </div>
   )

@@ -12,7 +12,7 @@ import RecipePicker from './RecipePicker'
 import ResearchPicker from './ResearchPicker'
 import { lockedPrototypes, type ResearchSync } from './research'
 import {
-  fmt, machine, materialName, materials, quickExamples, recipeCandidates, recipeInfo, recipeUnlocked, technologyInfo,
+  calculationOptions, fmtRate, isPower, machine, materialName, materials, quickExamples, recipeCandidates, recipeInfo, recipeUnlocked, technologyInfo,
   type Plan, type RateRow, type Settings, usingGameData, versionInfo,
 } from './model'
 
@@ -53,13 +53,13 @@ function GoalCard({ goal, input, resultCount, shortfall = 0, status, onUpdate, o
     {recipe}
     <div className="goal-rate flex items-center gap-1.5 px-3 py-1.5 text-xs">
       {needed ? <>
-        <span className="mr-auto">缺 {fmt(shortfall)} / 分钟</span>
+        <span className="mr-auto">缺 {fmtRate(goal.id, shortfall)}</span>
         <button type="button" className="text-teal-300 hover:underline"
           onClick={() => onUpdate({ ...goal, rate: String(needed) })}>上限调至 {needed}</button>
       </> : unused ? '当前方案未用到该输入' : resultCount === undefined ? status : <>
-        <span className="mr-auto">{input ? '实际外供' : '预计净输出'}</span>
+        <span className="mr-auto">{input ? '实际外供' : isPower(goal.id) ? '计划发电功率' : '预计净输出'}</span>
         {fulfilled && <CheckIcon className="size-3.5" />}
-        <span>{fmt(resultCount)} / 分钟</span>
+        <span>{fmtRate(goal.id, resultCount)}</span>
       </>}
     </div>
   </div>
@@ -71,6 +71,7 @@ type Props = {
   plan?: Plan
   busy: boolean
   error: string
+  saveFailed: boolean
   onEdit: (change: Partial<Settings>) => void
   onRun: (mode: 'plan' | 'generate') => void
   onExample: (settings: Settings) => void
@@ -78,7 +79,7 @@ type Props = {
   onReset: () => void
 }
 
-export function Sidebar({ settings, sync, plan, busy, error, onEdit, onRun, onExample, onCancel, onReset }: Props) {
+export function Sidebar({ settings, sync, plan, busy, error, saveFailed, onEdit, onRun, onExample, onCancel, onReset }: Props) {
   type Kind = 'targets' | 'supply'
   const [picker, setPicker] = useState<{kind: Kind; index: number}>()
   const [pickingRecipe, setPickingRecipe] = useState(false)
@@ -146,7 +147,7 @@ export function Sidebar({ settings, sync, plan, busy, error, onEdit, onRun, onEx
         <h2>{input
           ? <><ArrowRightEndOnRectangleIcon/>外部输入</>
           : <><ArrowLeftStartOnRectangleIcon/>目标输出</>}</h2>
-        <span className="ml-auto text-xs text-gray-400">{input ? '上限' : '目标'} / 分钟</span>
+        <span className="ml-auto text-xs text-gray-400">{input ? '上限' : '目标'}{rows.some(row => isPower(row.id)) ? '（电力按 kW）' : ' / 分钟'}</span>
       </div>
       <div className="grid gap-2">
         {rows.map((goal, i) => (
@@ -164,7 +165,7 @@ export function Sidebar({ settings, sync, plan, busy, error, onEdit, onRun, onEx
             <PlusIcon className="size-4"/>{input ? '添加外供物品' : '添加目标物品'}
           </button>}
       </div>
-      {input && usingGameData() && <p className="text-xs text-gray-400">自动选配方时优先用已填原料，填 0 可禁止该项外供。</p>}
+      {input && usingGameData() && <p className="text-xs text-gray-400">外供不影响配方排序。足量时跳过上游，不足时只补产差额。填 0 禁止该项外供。</p>}
     </section>
   }
 
@@ -229,11 +230,10 @@ export function Sidebar({ settings, sync, plan, busy, error, onEdit, onRun, onEx
         <select aria-labelledby="calculation-count" className="min-w-0" value={settings.layoutIterations}
           title="每种连接方案的基础次数。复杂产线会追加搜索。"
           onChange={e => onEdit({ layoutIterations: +e.target.value })}>
-          <option value={300}>快速 · 300 次</option>
-          <option value={3000}>标准 · 3,000 次</option>
-          <option value={30000}>深入 · 30,000 次起</option>
+          {calculationOptions.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
         </select>
       </div>}
+      {saveFailed && <p className="text-xs text-amber-300" role="status">浏览器未能保存更改，刷新后可能丢失。</p>}
       {error && <div className="md:hidden text-amber-300" role="alert">{error}</div>}
       {busy ? <button type="button" className="action" onClick={onCancel}>取消计算</button> :
         <button className="action primary" type="submit"><PlayIcon className="size-4" />生成蓝图</button>}

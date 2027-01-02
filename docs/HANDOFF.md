@@ -1,5 +1,19 @@
 # 开发交接
 
+**2027-01-02 · 柴油发电机、农场与高位进料口。** WSL 与 Windows 运行包均已更新。自动选方与布局搜索策略保持不变。重新导出时确认原版快照含固定发电机和雨养农场配置。复测运行 `COI_SDK_INTEGRATION=1 python3 -m unittest tests.test_offline_roundtrip.OfflineRoundtripTests.test_fixed_generators_and_rainfed_crop_schedule -v`。下一步按[实测记录](P0.md#柴油发电机与雨养农场2027-01-02)放置两张图，确认地下资源、农场土层、混凝土和实际产量。见[归档计划](exec-plans/completed/farm-ports.md)。
+
+**2027-01-02 · 刷新恢复工作台目标。** Windows 与 WSL 已更新。编辑时在当前浏览器按模式和规则包保存目标、外供、配方锁定与计算次数，刷新后先同步科技再计算。点“恢复示例目标”清除草稿。[归档计划](exec-plans/completed/restore-targets.md)记录了 Windows 柴油案例。复测运行 `npm --prefix frontend test -- --workers=1 -g '刷新|草稿|默认示例不可行'`。下次更新目录后可按[验证指南](VALIDATION.md#前端构建与回归)复查不同规则包的草稿隔离。
+
+**2027-01-02 · 外供只抵扣内部需求。** Windows 与 WSL 已更新，取代下文旧版显式原料偏好。柴油 108/min、原油和煤各填 400/min，当前进度自动使用蒸馏塔 I、II 各 3 台。原初级塔样本保留为手动锁定对照。运行 `COI_LOCAL_INTEGRATION=1 python3 -m unittest tests.test_production tests.test_buffers.BufferTests.test_diesel_108_distillation_routes -v` 复测。下一步按[柴油对照](P0.md#外供与自动选方2027-01-02)在有地下水的地块放置 38 × 13 方案，接通副产物外运并观察持续产量。
+
+**2027-01-02 · 维护 I 物流修复。** 已更新 Windows 和 WSL。原请求只填维护 I 480/min，现可生成 55 × 27 的整厂。外供机械零件与电子产品时可生成 16 × 7 的维护站。运行 `COI_LOCAL_INTEGRATION=1 python3 -m unittest tests.test_buffers.BufferTests.test_maintenance_480_without_explicit_supply -v` 复测。下一步按[实测记录](P0.md#维护-i-多源物流2027-01-02)放置维护站并供料，核对实际维护需求和持续产量。
+
+**2027-01-02 · 柴油 108/min 回归。** 按原图四台初级塔的额定产量取样，保留当前自动选择和锁定阶段 II 的对照，未调整选方逻辑。外供水和厂内淡化分别核对初级塔用途。原图和存档仅留本机。复测运行 `COI_LOCAL_INTEGRATION=1 python3 -m unittest tests.test_production.ProductionTests.test_diesel_108_automatic_and_locked_distillation tests.test_buffers.BufferTests.test_diesel_108_distillation_routes -v`。
+
+**2027-01-02 · 混凝土四边各加一格。** 已更新生成、导入压缩、预览和 Windows 运行包。原版读回及旧图迁移结果见[实测记录](P0.md#四边混凝土铺面2027-01-02)。运行 `python3 -m unittest tests.test_blueprint_code tests.test_elevated_code tests.test_repack -v` 复查。下一步在平地放置“四边混凝土厂区”文件夹中的机械零件 12/min 样例，核对 38 × 10 的生产区和 40 × 12 的铺面，再观察矿渣外运。
+
+**2027-01-02 · 厂界仓库自动优先级。** Windows 和 WSL 已更新。生成时按仓库方向与生产目标写入卡车设置，点击仓库可查看。原图压缩保留已有配置。[实测记录](P0.md#厂界仓库优先级2027-01-02)包含官网样本对照，[归档计划](exec-plans/completed/storage-logistics.md)记录验证范围。运行 `python3 -m unittest tests.test_buffers tests.test_repack -v` 复查。下一步按[验证指南](VALIDATION.md#仓库优先级)在游戏中放置面包 24/min 样例，接通外部供需，观察小麦补货和饲料优先外运。
+
 **2027-01-02 · Agent First 与混凝土铺面。** [文档索引](index.md)串联任务、设计、验证、贡献和协作入口，保留原 CI。[归档计划](exec-plans/completed/concrete-surface.md)记录验证结果。Windows 与 WSL 已更新。新图和压缩导出按实际厂区 X、Y 各加一格铺普通混凝土，重复压缩不累加。41 张单图经过原版临时文件夹导入、导出与逐格核对，另有 3 张压缩后更小。见[实测记录](P0.md#混凝土铺面2027-01-02)。运行 `python3 -m unittest tests.test_blueprint_code tests.test_repack -v` 复查。按[验证指南](VALIDATION.md#混凝土铺面)复跑原版矩形边界测试。下一步在游戏平地放置机械零件 12/min 样例，检查 38×10 生产区、39×11 铺面与四仓接入，再查看通料和产量。
 
 **2027-01-01 · 厂界仓储强制校验。** Windows 和 WSL 工作台均已更新。单位仓、散装仓、流体仓随厂界实物流量建仓并计入 XY，工作台显示仓数和仓库占地。旧请求不能再关闭仓储。原版离线读回了 4 个新生成样本和 37 个既有整厂布局，见[实测记录](P0.md)。运行 `COI_LOCAL_INTEGRATION=1 python3 -m unittest tests.test_buffers tests.test_trunks -v` 复查。下一步可在平地放置混凝土板 12/min 的 11×15 方案，接通煤、石灰石、水及成品仓，核对持续吞吐。

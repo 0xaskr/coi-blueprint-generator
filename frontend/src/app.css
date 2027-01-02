@@ -130,6 +130,9 @@ input::file-selector-button { background: var(--color-border); border-radius: 4p
 .inspector { @apply absolute top-14 right-4 text-gray-300 text-sm p-4 rounded-md bg-gray-800 shadow-lg border border-gray-700; }
 .inspector h2 { @apply text-white mb-2 pr-8; }
 .blueprint-layout { @apply flex flex-1 min-w-0 flex-col; container-type: inline-size; }
+/* SVG 随地块缩放，浏览器默认的焦点轮廓会盖住选中的仓库。 */
+.blueprint-device:focus { outline: none; }
+.blueprint-device:focus-visible > rect:first-of-type { stroke: #72dfc7; stroke-width: .16; stroke-opacity: 1; }
 .blueprint-caption {
   @apply flex flex-wrap justify-between items-center gap-3 border-b border-[#2b3946] bg-[#121a22] px-6 py-4 text-xs text-[#9eb0bf];
 }

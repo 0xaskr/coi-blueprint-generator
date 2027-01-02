@@ -79,6 +79,7 @@ export type Footprint = {
   route_length: number
 }
 export type Surface = Pick<Footprint, 'x' | 'y' | 'width' | 'length' | 'area'> & { prototype: string }
+export type AppliedStorage = { role: 'inputs' | 'outputs' | 'byproducts'; priority: number; percent: number }
 export type Report = {
   valid: boolean
   issues: { message: string; entity_id?: string; connection_id?: string; location?: Point }[]
@@ -89,6 +90,7 @@ export type Result = {
   report?: Report | null
   footprint?: Footprint | null
   surface?: Surface
+  storage_logistics?: Record<string, AppliedStorage>
   blueprint_code?: string | null
   blueprint_code_diagnostics?: string[]
 }
@@ -107,9 +109,17 @@ export const productIcon = (id: string) => productIcons[id]
 export const machineIcon = (id: string) => machineIcons[id]
 export const machine = (id: string) => activeCatalog?.machines.find(m => m.id === id)
 export const fmt = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 3 }).format
+export const isPower = (id: string) => id === 'Product_Virtual_Electricity'
+export const fmtRate = (id: string, value: number, unit = '/ 分钟') =>
+  [fmt(value), isPower(id) ? 'kW' : unit].filter(Boolean).join(' ')
 export const percent = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 1 }).format
 
 export type RateRow = { id: string; rate: string }
+export const calculationOptions = [
+  { value: 300, label: '快速 · 300 次' },
+  { value: 3000, label: '标准 · 3,000 次' },
+  { value: 30000, label: '深入 · 30,000 次起' },
+]
 export type Settings = {
   targets: RateRow[]
   supply: RateRow[]
@@ -184,6 +194,53 @@ export function setCatalog(catalog: Catalog): Settings {
     advanced: false,
     layoutIterations: 30000,
     lockedRecipes: {},
+  }
+}
+
+function draftKey(catalog: Catalog) {
+  return `coi-blueprint:draft:v1:${catalog.mode}:${catalog.rule_package}`
+}
+
+export function saveDraft(catalog: Catalog, settings: Settings | null): boolean {
+  try {
+    const key = draftKey(catalog)
+    if (settings) {
+      // 只保存表单，科技进度在下次启动时重新获取。
+      const { targets, supply, lockedRecipes, layoutIterations } = settings
+      localStorage.setItem(key, JSON.stringify({ targets, supply, lockedRecipes, layoutIterations }))
+    } else {
+      localStorage.removeItem(key)
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function loadDraft(catalog: Catalog, defaults: Settings): Settings | undefined {
+  try {
+    const raw = localStorage.getItem(draftKey(catalog))
+    if (!raw) return
+    const { targets, supply, lockedRecipes, layoutIterations } = JSON.parse(raw)
+    const products = new Set(catalog.products.map(p => p.id))
+    // 保留编辑中的空白数量，提交时沿用正常的数量校验。
+    const validRows = (rows: unknown): rows is RateRow[] => Array.isArray(rows)
+      && rows.every(row => products.has(row?.id) && typeof row.rate === 'string' && Number.isFinite(+row.rate))
+      && new Set(rows.map(row => row.id)).size === rows.length
+    if (!validRows(targets) || !validRows(supply)) return
+    const locks: Record<string, string> = {}
+    for (const [output, id] of Object.entries(lockedRecipes ?? {})) {
+      if (typeof id === 'string' && products.has(output)
+          && catalog.recipes.some(r => r.id === id && Object.hasOwn(r.outputs, output))) locks[output] = id
+    }
+    return {
+      ...defaults, targets, supply, lockedRecipes: locks,
+      layoutIterations: calculationOptions.some(option => option.value === layoutIterations)
+        ? layoutIterations : defaults.layoutIterations,
+    }
+  } catch {
+    // 浏览器禁用存储或数据损坏时仍可使用默认工作台。
+    return undefined
   }
 }
 

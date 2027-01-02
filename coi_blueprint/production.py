@@ -1,6 +1,6 @@
 """确定性的离线生产平衡器。
 
-规则通过 JSON 传入，数量统一为每分钟。配方的 ``inputs`` 和 ``outputs``
+规则通过 JSON 传入，实物统一为每分钟，电力按 kW。配方的 ``inputs`` 和 ``outputs``
 在 ``cycle_seconds`` 周期内给出时，模块会自动换算到每分钟。求解器针对
 首版的合成规则采用需求展开，机器数量向上取整并保留利用率，适合小型
 生产线和回归用例。未知规则、循环依赖和缺少上游配方都会以诊断返回。
@@ -15,6 +15,7 @@ from typing import Any, Mapping
 from .prototypes import locked_prototypes, validate_snapshot
 
 EPSILON = 1e-9
+ELECTRICITY = "Product_Virtual_Electricity"
 
 
 def _number(value: Any, name: str) -> float:
@@ -42,7 +43,8 @@ def _rates(
     result: dict[str, float] = {}
     for material, amount in value.items():
         material = str(material)
-        rate = _number(amount, f"{name}.{material}") * factor
+        # 原版发电机显示的是额定 kW，只有燃料和副产物需要按工作周期折算。
+        rate = _number(amount, f"{name}.{material}") * (1 if material == ELECTRICITY else factor)
         if rate > EPSILON or (keep_zero and rate == 0):
             result[material] = rate
     return result
@@ -137,17 +139,6 @@ class PlanningRequest:
     buffer_io: bool = True
     # 仅限离线复测作者的无仓管道边界。from_dict 不接受此字段，工作台始终按厂界规则建仓。
     comparison_pipes: frozenset[str] = field(default_factory=frozenset, init=False)
-
-    def supply_priority(self, inputs: Mapping[str, float]) -> tuple[int, int]:
-        """先匹配玩家指定的输入，同等匹配时少假定厂外有可回收废料。"""
-        products = (self.prototype_snapshot or {}).get("products", {})
-        explicit = recycled = 0
-        for material in inputs:
-            if self.external_supply.get(material, 0) > EPSILON:
-                explicit += 1
-            elif material in self.auto_external_materials and products.get(material, {}).get("is_recyclable"):
-                recycled += 1
-        return -explicit, recycled
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "PlanningRequest":
@@ -328,28 +319,33 @@ class ProductionPlan:
     budget_mode: str = "planning"
 
     def to_dict(self) -> dict[str, Any]:
+        # 分支流量和总量分别舍入会制造未连接的余量。只在输出报表时限制小数位数。
+        def rounded(rates):
+            return {key: round(rate, 9) for key, rate in rates.items()}
+
         return {
             "valid": self.feasible,
             "feasible": self.feasible,
             "machine_count": self.total_machine_count,
             "total_machine_count": self.total_machine_count,
             "machines_by_type": self.machines_by_type,
-            "recipe_runs": self.recipe_runs,
-            "gross_rates": self.gross_rates,
-            "internal_flow": self.internal_flow,
-            "external_inputs": self.external_inputs,
-            "net_outputs": self.net_outputs,
-            "shortfalls": self.shortfalls,
+            "recipe_runs": [dict(row, input_rates=rounded(row["input_rates"]),
+                                 output_rates=rounded(row["output_rates"])) for row in self.recipe_runs],
+            "gross_rates": rounded(self.gross_rates),
+            "internal_flow": rounded(self.internal_flow),
+            "external_inputs": rounded(self.external_inputs),
+            "net_outputs": rounded(self.net_outputs),
+            "shortfalls": rounded(self.shortfalls),
             "diagnostics": self.diagnostics,
             "tech_snapshot": self.tech_snapshot,
-            "resource_usage": self.resource_usage,
-            "budget_shortfalls": self.budget_shortfalls,
+            "resource_usage": rounded(self.resource_usage),
+            "budget_shortfalls": rounded(self.budget_shortfalls),
             "budget_mode": self.budget_mode,
         }
 
 
-def _round_rates(values: Mapping[str, float]) -> dict[str, float]:
-    return {key: round(value, 9) for key, value in sorted(values.items()) if abs(value) > EPSILON}
+def _nonzero_rates(values: Mapping[str, float]) -> dict[str, float]:
+    return {key: value for key, value in sorted(values.items()) if abs(value) > EPSILON}
 
 
 def plan_production(request: PlanningRequest, *, _prefer_depth: bool = False,
@@ -403,55 +399,51 @@ def plan_production(request: PlanningRequest, *, _prefer_depth: bool = False,
         for material in recipe.outputs:
             by_output.setdefault(material, []).append(recipe)
 
-    def external_is_available(material: str) -> bool:
+    def external_capacity(material: str) -> float:
         if material in request.external_supply:
-            return request.external_supply[material] > EPSILON
-        return material in request.auto_external_materials
+            return request.external_supply[material]
+        return float("inf") if material in request.auto_external_materials else 0.0
 
+    # 回收料按原型识别。优先直接采集，避免为了取水展开高产的废水处理链。
+    products = (request.prototype_snapshot or {}).get("products", {})
     for material, recipes in by_output.items():
         recipes.sort(key=lambda recipe: (
-            request.supply_priority(recipe.inputs),
-            sum(1 for input_material in recipe.inputs
-                if not external_is_available(input_material)),
-            1.0 / max(recipe.outputs[material], EPSILON),
+            sum(1 for m in recipe.inputs if products.get(m, {}).get("is_recyclable")),
+            bool(recipe.inputs), -recipe.outputs[material],
             sum(recipe.inputs.values()), recipe.id,
         ))
 
     if _prefer_depth:
-        # 规划回退和布局比较都会尝试最短生产链。零上限不能作为可达起点。
-        material_depth: dict[str, int] = {
-            material: 0
-            for material in request.external_supply.keys() | request.auto_external_materials
-            if external_is_available(material)
-        }
+        # 外供可以让缺料的路线可行，但不能让某个中间品的工艺深度变成零。
+        # 可达性考虑供料，深度只沿配方图从原料和采集工序计算。
+        reachable = {m for m in request.external_supply.keys() | request.auto_external_materials
+                     if external_capacity(m) > EPSILON}
+        material_depth = {m: 0 for recipe in allowed for m in recipe.inputs if m not in by_output}
         depth_limit = len(allowed) + len(by_output) + 1
         for _ in range(depth_limit):
             changed = False
             for recipe in allowed:
                 if any(input_material in recipe.outputs for input_material in recipe.inputs):
                     continue
-                input_depths = [material_depth.get(material) for material in recipe.inputs]
-                if any(depth is None for depth in input_depths):
-                    continue
-                recipe_depth = 1 + max(input_depths, default=-1)
+                available = reachable.issuperset(recipe.inputs)
+                recipe_depth = 1 + max((material_depth.get(m, depth_limit) for m in recipe.inputs), default=0)
                 for output in recipe.outputs:
                     if request.locked_recipes.get(output) not in (None, recipe.id):
                         continue
+                    if available and output not in reachable:
+                        reachable.add(output)
+                        changed = True
                     if recipe_depth < material_depth.get(output, depth_limit):
                         material_depth[output] = recipe_depth
                         changed = True
             if not changed:
                 break
 
-        def depth_order(recipe: Recipe) -> tuple[bool, int, int]:
-            depth = max((material_depth.get(m, depth_limit) for m in recipe.inputs), default=-1)
-            # 保留显式输入偏好。回退时允许更短的回收链绕开缺料或循环，
-            # 同层沿用前面的排序，仍优先普通原料。
-            explicit, _ = request.supply_priority(recipe.inputs)
-            return depth == depth_limit, explicit, depth
-
         for recipes in by_output.values():
-            recipes.sort(key=depth_order)
+            recipes.sort(key=lambda recipe: (
+                not reachable.issuperset(recipe.inputs),
+                max((material_depth.get(m, depth_limit) for m in recipe.inputs), default=-1),
+            ))
 
     required = dict(request.targets)
     gross: dict[str, float] = {}
@@ -489,16 +481,6 @@ def plan_production(request: PlanningRequest, *, _prefer_depth: bool = False,
             return False
 
         return any(has_cycle(output) for output in candidate.outputs)
-
-    def has_explicit_external(material: str) -> bool:
-        return material in request.external_supply
-
-    def external_capacity(material: str) -> float:
-        if has_explicit_external(material):
-            return request.external_supply[material]
-        if material in request.auto_external_materials:
-            return float("inf")
-        return 0.0
 
     def credited_output(material: str) -> float:
         # 锁定的需求必须由指定配方负责，其他配方的同名副产物仍计入净产出。
@@ -593,11 +575,19 @@ def plan_production(request: PlanningRequest, *, _prefer_depth: bool = False,
             shortfalls[material] = deficit
 
     for material in sorted(locked_unavailable):
-        diagnostics.append(f"物料 {material} 锁定的配方不可用: {locked_unavailable[material]}")
+        key = locked_unavailable[material]
+        reason = f"物料 {material} 锁定的配方不可用: {key}"
+        choice = next((r for r in request.recipes if r.id == key), None)
+        if choice and request.locked_prototypes and request.prototype_snapshot:
+            locked = {choice.machine, choice.source_recipe_id or choice.id} & request.locked_prototypes
+            prerequisites = [node.get("name") or node["id"] for node in request.prototype_snapshot["research"]
+                             if locked.intersection(node["unlocks"])]
+            if prerequisites:
+                reason += "，相关科技尚未解锁（" + "、".join(prerequisites) + "）"
+        diagnostics.append(reason)
     for material in sorted(missing_materials):
-        diagnostics.append(
-            f"物料 {material} 缺少可用配方，缺口 {shortfalls.get(material, 0.0):g}/min"
-        )
+        unit = " kW" if material == ELECTRICITY else "/min"
+        diagnostics.append(f"物料 {material} 缺少可用配方，缺口 {shortfalls.get(material, 0.0):g}{unit}")
     for material in sorted(cycle_materials):
         diagnostics.append(f"物料 {material} 存在未解决的循环依赖")
     for material in sorted(self_cycle_materials - cycle_materials):
@@ -657,12 +647,15 @@ def plan_production(request: PlanningRequest, *, _prefer_depth: bool = False,
             "machine_count": count,
             "utilization": round(machine_equivalents / count, 9),
             "machine_equivalents": round(machine_equivalents, 9),
-            "input_rates": _round_rates({key: value * machine_equivalents for key, value in recipe.inputs.items()}),
-            "output_rates": _round_rates({key: value * machine_equivalents for key, value in recipe.outputs.items()}),
+            "input_rates": _nonzero_rates({key: value * machine_equivalents for key, value in recipe.inputs.items()}),
+            "output_rates": _nonzero_rates({key: value * machine_equivalents for key, value in recipe.outputs.items()}),
         })
         if recipe is sink:
             recipe_rows[-1]["load_fractions"] = [rate/excess for rate in reversed(loads)]
 
+    models = (request.prototype_snapshot or {}).get("machines", {})
+    if any("crop_slots" in models.get(key, {}) for key in machines_by_type):
+        diagnostics.insert(0, "雨养农场按额定收获量计算，降雨和连作造成的肥力变化会影响实际产量。请在有足够土层的地块放置")
     feasible = not shortfalls
     if not feasible:
         diagnostics.insert(0, "规划不可行，请先处理物料缺口或科技/配方约束")
@@ -686,11 +679,11 @@ def plan_production(request: PlanningRequest, *, _prefer_depth: bool = False,
         total_machine_count=sum(machines_by_type.values()),
         machines_by_type=dict(sorted(machines_by_type.items())),
         recipe_runs=recipe_rows,
-        gross_rates=_round_rates(gross),
-        internal_flow=_round_rates(internal),
-        external_inputs=_round_rates(ext_used),
-        net_outputs=_round_rates(net),
-        shortfalls=_round_rates(shortfalls),
+        gross_rates=_nonzero_rates(gross),
+        internal_flow=_nonzero_rates(internal),
+        external_inputs=_nonzero_rates(ext_used),
+        net_outputs=_nonzero_rates(net),
+        shortfalls=_nonzero_rates(shortfalls),
         diagnostics=diagnostics,
         tech_snapshot={
             "completed_tech": sorted(request.progress.completed_tech),
@@ -699,8 +692,8 @@ def plan_production(request: PlanningRequest, *, _prefer_depth: bool = False,
             "source": request.progress.source,
             "max_machine_tier": request.max_machine_tier,
         },
-        resource_usage=_round_rates(resource_usage),
-        budget_shortfalls=_round_rates(budget_shortfalls),
+        resource_usage=_nonzero_rates(resource_usage),
+        budget_shortfalls=_nonzero_rates(budget_shortfalls),
         budget_mode=request.budget_mode,
     )
 
