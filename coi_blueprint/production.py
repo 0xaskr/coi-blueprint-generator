@@ -133,8 +133,21 @@ class PlanningRequest:
     blueprint_save: int | None = None
     prototype_snapshot: dict[str, Any] | None = None
     locked_prototypes: set[str] | None = None
+    # 厂界约束独立于可修改的搜索偏好。仅离线工序对照和无物料原型的合成测试允许裸端口。
+    buffer_io: bool = True
     # 仅限离线复测作者的无仓管道边界。from_dict 不接受此字段，工作台始终按厂界规则建仓。
     comparison_pipes: frozenset[str] = field(default_factory=frozenset, init=False)
+
+    def supply_priority(self, inputs: Mapping[str, float]) -> tuple[int, int]:
+        """先匹配玩家指定的输入，同等匹配时少假定厂外有可回收废料。"""
+        products = (self.prototype_snapshot or {}).get("products", {})
+        explicit = recycled = 0
+        for material in inputs:
+            if self.external_supply.get(material, 0) > EPSILON:
+                explicit += 1
+            elif material in self.auto_external_materials and products.get(material, {}).get("is_recyclable"):
+                recycled += 1
+        return -explicit, recycled
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "PlanningRequest":
@@ -229,10 +242,15 @@ class PlanningRequest:
             keep_zero=True,
         )
         preferences = dict(value.get("preferences", {})) if isinstance(value.get("preferences", {}), Mapping) else {}
-        preferences.setdefault("buffer_io", bool(prototypes and ("storages" in prototypes or value.get("game_data")
-                                                               or value.get("_game_version"))))
-        if type(preferences["buffer_io"]) is not bool:
+        if restricted is not None and "belt_tier" not in preferences:
+            preferences.setdefault("transport_tier", "auto")
+        if type(preferences.get("buffer_io", True)) is not bool:
             raise ValueError("preferences.buffer_io 必须为布尔值")
+        legacy_buffer = preferences.pop("buffer_io", None)
+        buffer_io = legacy_buffer is True or (prototypes is not None and (
+            "storages" in prototypes or "products" in prototypes or "_game_version" in value))
+        if buffer_io and legacy_buffer is False:
+            data_diagnostics.append("已忽略旧选项 buffer_io=false，进出厂实物必须经过兼容仓库")
         if "rectangle" in value and "rectangle" not in preferences:
             preferences["rectangle"] = value["rectangle"]
         iterations = value.get("layout_iterations", preferences.get("layout_iterations", 30_000 if prototypes else 3000))
@@ -288,6 +306,7 @@ class PlanningRequest:
             blueprint_save=int(save) if save is not None else None,
             prototype_snapshot=prototypes,
             locked_prototypes=restricted,
+            buffer_io=buffer_io,
         )
 
 
@@ -391,9 +410,7 @@ def plan_production(request: PlanningRequest, *, _prefer_depth: bool = False,
 
     for material, recipes in by_output.items():
         recipes.sort(key=lambda recipe: (
-            # 当玩家明确提供了边界原料时，优先选择能直接使用这些
-            # 原料的配方。这样多条替代路线不会无故绕到燃气、氢气
-            # 或核燃料链上。其余情况仍按机器数量和输入量排序。
+            request.supply_priority(recipe.inputs),
             sum(1 for input_material in recipe.inputs
                 if not external_is_available(input_material)),
             1.0 / max(recipe.outputs[material], EPSILON),
@@ -401,15 +418,11 @@ def plan_production(request: PlanningRequest, *, _prefer_depth: bool = False,
         ))
 
     if _prefer_depth:
-        # 只在第一次贪心展开失败后使用这个顺序。它计算从外供或无输入
-        # 配方到达物料的最短层数，不枚举配方组合，也不宣称全局最优。
+        # 规划回退和布局比较都会尝试最短生产链。零上限不能作为可达起点。
         material_depth: dict[str, int] = {
             material: 0
-            for material in (
-                {material for material, amount in request.external_supply.items()
-                 if amount > EPSILON}
-                | request.auto_external_materials
-            )
+            for material in request.external_supply.keys() | request.auto_external_materials
+            if external_is_available(material)
         }
         depth_limit = len(allowed) + len(by_output) + 1
         for _ in range(depth_limit):
@@ -430,16 +443,15 @@ def plan_production(request: PlanningRequest, *, _prefer_depth: bool = False,
             if not changed:
                 break
 
-        for material, recipes in by_output.items():
-            original_order = {recipe.id: index for index, recipe in enumerate(recipes)}
-            recipes.sort(key=lambda recipe: (
-                1 + max(
-                    (material_depth.get(input_material, depth_limit)
-                     for input_material in recipe.inputs),
-                    default=-1,
-                ),
-                original_order[recipe.id],
-            ))
+        def depth_order(recipe: Recipe) -> tuple[bool, int, int]:
+            depth = max((material_depth.get(m, depth_limit) for m in recipe.inputs), default=-1)
+            # 保留显式输入偏好。回退时允许更短的回收链绕开缺料或循环，
+            # 同层沿用前面的排序，仍优先普通原料。
+            explicit, _ = request.supply_priority(recipe.inputs)
+            return depth == depth_limit, explicit, depth
+
+        for recipes in by_output.values():
+            recipes.sort(key=depth_order)
 
     required = dict(request.targets)
     gross: dict[str, float] = {}
@@ -595,7 +607,7 @@ def plan_production(request: PlanningRequest, *, _prefer_depth: bool = False,
     sink = None
     exhaust = "Product_Exhaust"
     excess = net.get(exhaust, 0) - request.targets.get(exhaust, 0)
-    if request.preferences.get("buffer_io") and excess > EPSILON and not shortfalls:
+    if request.buffer_io and excess > EPSILON and not shortfalls:
         remaining = excess
         loads = []
         for key in sorted(run_rates, reverse=True):

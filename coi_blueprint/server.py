@@ -7,7 +7,9 @@
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
+import subprocess
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -31,6 +33,35 @@ def _run_plan(payload: dict[str, Any]) -> Any:
     return plan_from_dict(payload)
 
 
+def _research_nodes(snapshot, products, machines):
+    # 部分分级名称由游戏在运行时组合，离线目录只取得英文名称。
+    translations = {
+        "Research lab": "研究实验室", "Vehicles management": "车辆管理",
+        "Diesel locomotive": "柴油机车", "Hydrogen locomotive": "氢动力机车",
+        "Edicts": "法令", "Recycling edict": "回收法令", "Trains": "火车",
+    }
+    labels = {item["id"]: item for item in products + machines}
+    nodes = snapshot["research"]
+    dependencies = {parent for node in nodes for parent in node["parents"]}
+    for node in nodes:
+        # 已废弃的兼容节点不占用科技树的原点。旧快照依然可用。
+        if (node.get("obsolete") or node.get("grid") == [0, 0]) and not node["unlocks"] and node["id"] not in dependencies:
+            continue
+        name = node.get("name") or node["id"]
+        for prefix, chinese in translations.items():
+            if name == prefix or name.startswith(prefix + " "):
+                name = chinese + name[len(prefix):]
+                break
+        linked = [labels[k] for k in node["unlocks"] if k in labels]
+        names = node.get("unlock_names", {})
+        yield {
+            **{k: node[k] for k in ("id", "parents", "initial", "any_parent", "unlocks")},
+            "name": name, "grid": node.get("grid"),
+            "items": list(dict.fromkeys(names.get(item["id"], item["name"]) for item in linked)),
+            "icon": next((item["icon"] for item in linked if item.get("icon")), None),
+        }
+
+
 def _catalog(use_game_data: bool = False) -> dict[str, Any]:
     """返回前端可用的物料目录，真实规则包需要显式选择。"""
 
@@ -52,7 +83,7 @@ def _catalog(use_game_data: bool = False) -> dict[str, Any]:
                 }
                 for recipe in sample.get("rules", {}).get("recipes", [])
             ],
-            "technology": {"available": True, "tier_options": []},
+            "technology": {"available": True},
             "defaults": {
                 "targets": [{"id": key, "rate": str(rate)} for key, rate in sample["targets"].items()],
                 "supply": [],
@@ -93,8 +124,10 @@ def _catalog(use_game_data: bool = False) -> dict[str, Any]:
         machine_label = machine.get("name", recipe["machine"])
         recipes.append({
             "id": recipe["id"],
+            "source_recipe_id": recipe.get("source_recipe_id") or recipe["id"],
             "name": f"{output_name} · {machine_label}",
             "machine": recipe["machine"],
+            "cycle_seconds": 60 if recipe.get("per_minute") else recipe["cycle_seconds"],
             "inputs": recipe.get("inputs", {}),
             "outputs": outputs,
             "tier": recipe.get("tier"),
@@ -136,14 +169,9 @@ def _catalog(use_game_data: bool = False) -> dict[str, Any]:
         "recipes": recipes,
         "technology": {
             "available": available,
-            "nodes": [
-                {key: node[key] for key in ("id", "parents", "initial", "any_parent")}
-                for node in snapshot["research"]
-            ] if available else [],
-            "tier_options": list(package.tier_options),
-            "tier_description": "机器阶段依据升级链和导出编号，与科技独立",
-            "description": "仅核验机器和配方的静态直接解锁，未填进度时开放全目录"
-                           if available else "缺少可用科技解锁图，仅可限制机器阶段",
+            "nodes": list(_research_nodes(snapshot, products, machines)) if available else [],
+            "description": "机器、配方和运输等级跟随当前科技进度。"
+                           if available else "缺少科技解锁图，无法核对机器和配方的解锁状态。",
         },
         "defaults": {"targets": [{"id": target_id, "rate": target_rate}], "supply": supply},
         "request": {"game_data": True, "progress": {"rule_package": package.rule_package}},
@@ -192,6 +220,34 @@ def _run_validate(payload: dict[str, Any]) -> Any:
         raise ValueError("蓝图数据格式错误，请检查设备、端口和线路") from exc
 
 
+@lru_cache(maxsize=2)
+def _progress_snapshot(raw: Path, modified: tuple[int, ...]) -> dict:
+    """刷新游戏时钟只需已验证的研究目录。规则包文件变更后重新加载。"""
+    from .game_data import load_rule_package
+    from .prototypes import research_available
+
+    snapshot = load_rule_package(raw).prototype_snapshot
+    if not research_available(snapshot):
+        raise ValueError("读取游戏科技需要本机原版研究目录")
+    return {"research": snapshot["research"]}
+
+
+def _run_progress(payload: dict[str, Any]) -> dict[str, Any]:
+    from .game_data import resolve_data_dir
+    from .progress import read_progress
+
+    if payload:
+        raise ValueError("自动同步只读取当前游戏，无需指定存档")
+    try:
+        raw = resolve_data_dir().resolve()
+        root = raw.parent if raw.name == "raw" else raw
+        files = (raw / "products.json", raw / "machines_and_buildings.json", root / "prototypes.json", root / "manifest.json")
+        snapshot = _progress_snapshot(raw, tuple(path.stat().st_mtime_ns if path.exists() else 0 for path in files))
+        return read_progress(snapshot, current_only=True)
+    except (OSError, subprocess.SubprocessError):
+        raise ValueError("无法访问本机 COI 存档目录") from None
+
+
 def _run_repack(payload: dict[str, Any]) -> Any:
     from .game_data import load_rule_package
     from .repack import repack
@@ -229,6 +285,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", f"{content_type}; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        if self.path.split("?", 1)[0] == "/progress":
+            self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
 
@@ -266,9 +324,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         path = self.path.split("?", 1)[0]
-        if path not in {"/plan", "/generate", "/validate", "/repack"}:
+        if path not in {"/plan", "/generate", "/validate", "/repack", "/progress"}:
             self._send(404, {"error": "未找到接口"})
             return
+        if path == "/progress":
+            host = self.headers.get("Host", "").partition(":")[0].lower()
+            if (not ipaddress.ip_address(self.client_address[0]).is_loopback or host not in {"127.0.0.1", "localhost"}
+                    or self.headers.get("X-COI-Local") != "1" or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"):
+                self._send(403, {"error": "游戏进度仅允许本机工作台读取"})
+                return
         try:
             size = int(self.headers.get("Content-Length", "0"))
             if size <= 0:
@@ -284,6 +348,8 @@ class Handler(BaseHTTPRequestHandler):
                 result = _run_generate(payload)
             elif path == "/repack":
                 result = _run_repack(payload)
+            elif path == "/progress":
+                result = _run_progress(payload)
             else:
                 result = _run_validate(payload)
             self._send(200, result)

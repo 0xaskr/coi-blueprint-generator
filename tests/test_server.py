@@ -1,6 +1,7 @@
 import json
 import threading
 import unittest
+from unittest.mock import patch
 from html.parser import HTMLParser
 from http.server import ThreadingHTTPServer
 from urllib.error import HTTPError
@@ -8,7 +9,7 @@ from urllib.request import Request, urlopen
 from pathlib import Path
 
 from coi_blueprint.game_data import GameDataError, load_rule_package
-from coi_blueprint.server import Handler, _catalog
+from coi_blueprint.server import Handler, _catalog, _research_nodes
 
 
 class PageAssets(HTMLParser):
@@ -68,6 +69,36 @@ class ServerTests(unittest.TestCase):
                     urlopen(self.base_url + path)
                 with error.exception as response:
                     self.assertEqual(response.code, 404)
+
+    def test_progress_is_local_only_and_never_accepts_paths(self):
+        url = self.base_url + "/progress"
+        local = {"X-COI-Local": "1"}
+        for headers in ({}, local | {"Sec-Fetch-Site": "cross-site"}, local | {"Host": "example.org"}):
+            with self.subTest(headers=headers), self.assertRaises(HTTPError) as error:
+                urlopen(Request(url, b"{}", headers))
+            self.assertEqual(error.exception.code, 403)
+            error.exception.close()
+        for body in (b'{"path":"file.save"}', b'{"save":"../../etc"}', b'{"save":12}', b'{"save":"0123456789abcdef12345678"}'):
+            with self.subTest(body=body), self.assertRaises(HTTPError) as error:
+                urlopen(Request(url, body, local))
+            self.assertEqual(error.exception.code, 400)
+            error.exception.close()
+        with patch("coi_blueprint.server._run_progress", return_value={"saves": []}) as read:
+            with urlopen(Request(url, b"{}", local)) as response:
+                self.assertEqual(json.load(response), {"saves": []})
+                self.assertEqual(response.headers["Cache-Control"], "no-store")
+            read.assert_called_once_with({})
+
+    def test_research_catalog_keeps_needed_parents_and_maps_item_names(self):
+        base = dict(parents=[], initial=False, any_parent=False, unlocks=[], grid=[0, 0])
+        nodes = [dict(base, id="Old", obsolete=True), dict(base, id="Root"),
+                 dict(base, id="Next", parents=["Root"], name="冶炼", grid=[4, -2],
+                      unlocks=["Metal", "SmeltMetal"], unlock_names={"Metal": "金属"})]
+        result = list(_research_nodes({"research": nodes}, [dict(id="Metal", name="Metal", icon="m.png")], []))
+        self.assertEqual([node["id"] for node in result], ["Root", "Next"])
+        self.assertEqual(result[1]["items"], ["金属"])
+        self.assertEqual(result[1]["unlocks"], ["Metal", "SmeltMetal"])
+        self.assertEqual(result[1]["icon"], "m.png")
 
     def test_local_http_plan_endpoint(self):
         payload = {"rules": {"machines": [], "recipes": []}, "targets": {}}

@@ -17,6 +17,7 @@ export type Plan = {
   gross_rates: Rates
   internal_flow: Rates
   external_inputs: Rates
+  shortfalls?: Rates
   net_outputs: Rates
   resource_usage: Rates
   diagnostics: string[]
@@ -77,6 +78,7 @@ export type Footprint = {
   machine_area: number
   route_length: number
 }
+export type Surface = Pick<Footprint, 'x' | 'y' | 'width' | 'length' | 'area'> & { prototype: string }
 export type Report = {
   valid: boolean
   issues: { message: string; entity_id?: string; connection_id?: string; location?: Point }[]
@@ -86,6 +88,7 @@ export type Result = {
   blueprint?: Blueprint | null
   report?: Report | null
   footprint?: Footprint | null
+  surface?: Surface
   blueprint_code?: string | null
   blueprint_code_diagnostics?: string[]
 }
@@ -112,15 +115,14 @@ export type Settings = {
   supply: RateRow[]
   advanced: boolean
   layoutIterations: number
-  transportTier: number
-  power: string
-  strict: boolean
-  maxTier: string
   completedTech?: string[]
   lockedRecipes: Record<string, string>
 }
 
-export type ResearchNode = { id: string; parents: string[]; initial: boolean; any_parent: boolean }
+export type ResearchNode = {
+  id: string; parents: string[]; initial: boolean; any_parent: boolean
+  name?: string; grid?: [number, number]; items?: string[]; unlocks?: string[]; icon?: string
+}
 
 export type Catalog = {
   mode: 'synthetic' | 'community_export'
@@ -138,8 +140,6 @@ export type Catalog = {
   technology?: {
     available: boolean
     nodes?: ResearchNode[]
-    tier_options?: number[]
-    tier_description?: string
     description?: string
   }
   defaults: { targets: RateRow[]; supply: RateRow[] }
@@ -153,6 +153,8 @@ export type Catalog = {
 
 export type CatalogRecipe = {
   id: string
+  source_recipe_id?: string
+  cycle_seconds?: number
   name: string
   machine: string
   inputs: Rates
@@ -181,10 +183,6 @@ export function setCatalog(catalog: Catalog): Settings {
     supply: catalog.defaults.supply.map(row => ({ ...row })),
     advanced: false,
     layoutIterations: 30000,
-    transportTier: 3,
-    power: '',
-    strict: true,
-    maxTier: '',
     lockedRecipes: {},
   }
 }
@@ -193,8 +191,24 @@ export function usingGameData() {
   return activeCatalog?.mode === 'community_export'
 }
 
+const examples = [
+  { target: { id: 'Product_Bread', rate: '24' }, supply: [{ id: 'Product_Wheat', rate: '16' }] },
+  { target: { id: 'Product_Cement', rate: '9' }, supply: [
+    { id: 'Product_Limestone', rate: '27' }, { id: 'Product_Coal', rate: '4.5' },
+  ] },
+]
+
+export function quickExamples() {
+  return usingGameData() ? examples.filter(({ target, supply }) =>
+    [target, ...supply].every(row => materials.includes(row.id))) : []
+}
+
 export function recipeCandidates(material: string) {
   return activeCatalog?.recipes.filter(recipe => Object.hasOwn(recipe.outputs, material)) ?? []
+}
+
+export function recipeUnlocked(recipe: CatalogRecipe, unavailable: ReadonlySet<string>) {
+  return !unavailable.has(recipe.machine) && !unavailable.has(recipe.source_recipe_id ?? recipe.id)
 }
 
 export function recipeInfo(id: string) {
@@ -222,11 +236,8 @@ function rates(rows: RateRow[], allowZero = false) {
 export function request(settings: Settings) {
   if (!activeCatalog) throw Error('请先加载本地物料目录')
   const { request: activeRequest, mode } = activeCatalog
-  const { targets, supply, power, advanced, strict, maxTier, lockedRecipes } = settings
+  const { targets, supply, advanced, lockedRecipes } = settings
   if (!targets.length) throw Error('请至少添加一个生产目标')
-  if (power && (!Number.isFinite(+power) || +power < 0)) {
-    throw Error('电力上限不能小于 0，留空表示不限制')
-  }
   return {
     ...activeRequest,
     targets: rates(targets),
@@ -234,22 +245,21 @@ export function request(settings: Settings) {
     locked_recipes: { ...lockedRecipes },
     ...(mode === 'community_export' && {
       layout_iterations: settings.layoutIterations,
-      preferences: { ...activeRequest.preferences, transport_tier: settings.transportTier },
+      preferences: { ...activeRequest.preferences, transport_tier: 'auto' },
     }),
     ...(mode === 'synthetic' && advanced && {
       progress: { ...activeRequest.progress, completed_tech: [...(activeRequest.progress?.completed_tech ?? []), 'advanced'] },
     }),
-    ...(mode === 'community_export' && maxTier && { max_machine_tier: +maxTier }),
     ...(mode === 'community_export' && settings.completedTech !== undefined && {
       progress: { ...activeRequest.progress, completed_tech: settings.completedTech },
     }),
-    ...(power && { budget: { power: +power }, budget_mode: strict ? 'strict' : 'planning' }),
   }
 }
 
 async function post<T>(path: string, body: unknown, signal: AbortSignal): Promise<T> {
   const response = await fetch(path, {
-    signal, method: 'POST', headers: { 'Content-Type': 'application/json' },
+    signal, method: 'POST', headers: { 'Content-Type': 'application/json',
+      ...(path === '/progress' && { 'X-COI-Local': '1' }) },
     body: JSON.stringify(body),
   })
   const result = await response.json()
@@ -257,10 +267,31 @@ async function post<T>(path: string, body: unknown, signal: AbortSignal): Promis
   return result
 }
 
+export type GameProgress = {
+  warning?: string
+  live?: { date: string; tick: number; paused: boolean }
+  save?: {
+    key: string; world: string; name: string; modified: number; version: string; tick: number
+    completed: number; total: number; current?: string; completed_tech: string[]; unmapped: number
+  }
+}
+
+export async function gameProgress(signal: AbortSignal): Promise<GameProgress> {
+  try {
+    const data = await post<GameProgress>('/progress', {}, signal)
+    if (data.live && data.save && !data.warning) return data
+    return { live: data.live, warning: data.warning || '未匹配到当前对局的存档。' }
+  } catch (error) {
+    if (signal.aborted) throw error
+    return { warning: error instanceof Error ? error.message : '无法读取本机游戏进度。' }
+  }
+}
+
 type Extent = { width: number; length: number; area: number; entities: number; connections: number }
 
 export type Repacked = {
   name: string; source_version: string; game_version: string; blueprint_code: string
+  surface?: Surface
   before: Extent; after: Extent; warehouses: number; routes: number; moved: number
 }
 

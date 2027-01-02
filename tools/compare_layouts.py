@@ -14,7 +14,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from coi_blueprint.layout import generate_from_dict  # noqa: E402
+from coi_blueprint.layout import generate_request  # noqa: E402
 from coi_blueprint.production import PlanningRequest  # noqa: E402
 
 
@@ -158,12 +158,23 @@ def request_for(case, iterations):
     return request
 
 
+def comparison_request(data):
+    """只在离线复测时还原历史工序的裸端口边界，不改动存档请求或摘要。"""
+    preferences = dict(data.get("preferences", {}))
+    if preferences.get("buffer_io") is not False:
+        return PlanningRequest.from_dict(data)
+    del preferences["buffer_io"]
+    request = PlanningRequest.from_dict(dict(data, preferences=preferences))
+    request.buffer_io = False
+    return request
+
+
 def evaluate(key, iterations):
     return generate(request_for(ALL_CASES[key], iterations))
 
 
 def generate(request):
-    result = generate_from_dict(request)
+    result = generate_request(comparison_request(request))
     return dict(request=request, **result)
 
 

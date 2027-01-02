@@ -16,7 +16,9 @@ from coi_blueprint.elevation import belt_profile, ramp
 from coi_blueprint.game_data import load_rule_package
 from coi_blueprint.native import build_network, layout_production
 from coi_blueprint.production import PlanningRequest
-from coi_blueprint.layout import _best_layout, generate_from_dict
+from coi_blueprint.layout import _best_layout, generate_from_dict, generate_request
+from coi_blueprint.library import LibraryBlueprint
+from tools.compare_layouts import comparison_request
 
 
 def _point(value):
@@ -68,6 +70,14 @@ if os.environ.get("COI_SDK_INTEGRATION") == "1":
                     self.assertEqual(summary["gameVersion"], snapshot["game_version"])
                     self.assertEqual(summary["createdInSaveVersion"], snapshot["save_version"])
                     self.assertEqual(summary["libVersion"], snapshot["library_version"])
+                    items = [p for p in summary["prototypes"] if not p["transport"]]
+                    lines = [p for p in summary["prototypes"] if p["transport"]]
+                    x, y, w, h = self.read_bounds(items, lines)
+                    self.assertCountEqual(summary["surfaces"], [
+                        dict(id="DefaultConcrete_TerrainSurface", x=x+dx, y=y+dy, raw=4,
+                             width=min(255, w+1-dx), length=min(255, h+1-dy), ramp=False, automatic=False)
+                        for dy in range(0, h+1, 255) for dx in range(0, w+1, 255)
+                    ])
 
             return summaries
 
@@ -135,7 +145,8 @@ if os.environ.get("COI_SDK_INTEGRATION") == "1":
             codes, blueprints = {}, {}
             for name, (options, _, _, area, _) in cases.items():
                 data = {"game_data": True, **options, "preferences": {**options.get("preferences", {}), "buffer_io": False}}
-                result = generate_from_dict(data)
+                request = comparison_request(data)
+                result = generate_request(request)
                 self.assertTrue(result["report"] and result["report"]["valid"], (name, result["report"]))
                 self.assertIsInstance(result["blueprint_code"], str, (name, result["blueprint_code_diagnostics"]))
                 self.assertEqual(result["footprint"]["area"], area, name)
@@ -145,7 +156,6 @@ if os.environ.get("COI_SDK_INTEGRATION") == "1":
                                  name not in ("sand", "sand_accelerated"), name)
                 if name == "mirrored_kiln":
                     # 主动选中快照里真实的镜像，以免搜索平分时总选中非镜像。
-                    request = PlanningRequest.from_dict(data)
                     bp = Blueprint.from_dict(result["blueprint"])
                     plan = layout_production(request, shared=False)
                     network = build_network(request, plan, bp.entities, snapshot, shared=False)
@@ -188,6 +198,24 @@ if os.environ.get("COI_SDK_INTEGRATION") == "1":
                     self.assert_routes(blueprint, lines, snapshot, devices)
                     self.assertEqual(self.read_area(items, lines), area)
 
+        def test_concrete_edges_with_installed_blueprint_parser(self):
+            # 两座无内部连接的归档对照窑分放两角，独立改变 XY 跨度，覆盖原版分块边界。
+            request = comparison_request(dict(
+                game_data=True, layout_iterations=300, targets={"Product_Cement": 6},
+                external_supply={"Product_Limestone": 18, "Product_Coal": 3},
+                preferences={"buffer_io": False}))
+            bp = Blueprint.from_dict(generate_request(request)["blueprint"])
+            first, last = bp.entities
+            first.x = first.y = 0
+            codes, blueprints = {}, {}
+            for width, length in ((36, 10), (127, 128), (254, 254), (255, 255), (511, 259)):
+                bp.width, bp.length = width, length
+                last.x, last.y = width - last.rotated_size[0], length - last.rotated_size[1]
+                name = f"{width}x{length}"
+                codes[name] = encode_blueprint(bp, request).code
+                blueprints[name] = bp.to_dict()
+            self.check_layouts(codes, blueprints)
+
         @unittest.skipUnless(dense.BINARY.is_file(), "需要本机共仓搜索器")
         def test_balancer_requires_real_transport_when_mini_zip_locked(self):
             data = dict(game_data=True, layout_iterations=300, targets={"Product_Cement": 9},
@@ -223,8 +251,8 @@ if os.environ.get("COI_SDK_INTEGRATION") == "1":
             ):
                 data = dict(game_data=True, targets={target: 1}, external_supply=supply,
                             locked_recipes=locks, layout_iterations=300, preferences={"buffer_io": False})
-                request = PlanningRequest.from_dict(data)
-                original = generate_from_dict(data)["blueprint"]
+                request = comparison_request(data)
+                original = generate_request(request)["blueprint"]
                 for height in (2, 5):
                     bp = Blueprint.from_dict(original)
                     line, = bp.connections
@@ -259,16 +287,23 @@ if os.environ.get("COI_SDK_INTEGRATION") == "1":
             codes = json.loads((folder/"codes.json").read_bytes())
             self.assertTrue(codes)
             blueprints = {}
+            paved = {}
             for name, code in codes.items():
                 result = json.loads((folder/f"{name}.out.json").read_bytes())
                 self.assertEqual(result["blueprint_code"], code)
-                request = PlanningRequest.from_dict(result["request"])
+                request = comparison_request(result["request"])
                 request.comparison_pipes = frozenset(result.get("comparison_pipes", ()))
                 bp = Blueprint.from_dict(result["blueprint"])
-                self.assertEqual(payload(encode_blueprint(bp, request).code), payload(code), name)
+                paved[name] = encode_blueprint(bp, request).code
+                # 归档保留不变。旧版只恢复无地表尾部，再比较完整原始库内容。
+                doc = LibraryBlueprint(paved[name])
+                self.assertIsNotNone(doc.surface)
+                old = payload(code)
+                restored = doc.write(doc.records, surface=None) if old.endswith(bytes(8)) else paved[name]
+                self.assertEqual(payload(restored), old, name)
                 self.assertEqual([bp.width, bp.length], [result["footprint"]["width"], result["footprint"]["length"]])
                 blueprints[name] = result["blueprint"]
-            self.check_layouts(codes, blueprints)
+            self.check_layouts(paved, blueprints)
 
         def check_layouts(self, codes, blueprints):
             for summary in self.read_codes(codes):
@@ -286,6 +321,9 @@ if os.environ.get("COI_SDK_INTEGRATION") == "1":
             return width*length
 
         def read_size(self, items, lines):
+            return self.read_bounds(items, lines)[2:]
+
+        def read_bounds(self, items, lines):
             cells = [(tile["x"], tile["y"]) for item in lines for tile in item["transport"]["occupiedTiles"]]
             for item in items:
                 anchor = item["transform"]
@@ -294,7 +332,7 @@ if os.environ.get("COI_SDK_INTEGRATION") == "1":
                 cells.append((anchor["x"] + shape["l"], anchor["y"] + shape["b"]))
                 cells.append((anchor["x"] + shape["r"], anchor["y"] + shape["t"]))
             xs, ys = zip(*cells)
-            return max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
+            return min(xs), min(ys), max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
 
         def match_devices(self, blueprint, items, snapshot):
             # 多台同型号设备须按读回锚点区分，不能按原型 ID 覆盖。

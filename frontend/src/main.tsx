@@ -10,9 +10,14 @@ import { Balance } from './Balance'
 import { Layout } from './Layout'
 import { DataDialog, issues } from './DataDialog'
 import { BlueprintMark } from './Icons'
-import { exportableCode, localizeDiagnostic, recipeInfo, setCatalog, solve, type Catalog, type Settings, type Result } from './model'
+import { ResearchDialog } from './ResearchDialog'
+import { useResearchSync } from './research'
+import {
+  exportableCode, gameProgress, localizeDiagnostic, quickExamples, recipeInfo, setCatalog, solve,
+  type Catalog, type GameProgress, type Settings, type Result,
+} from './model'
 
-type WorkspaceProps = { catalog: Catalog; defaults: Settings }
+type WorkspaceProps = { catalog: Catalog; defaults: Settings; initialProgress?: GameProgress }
 const coi = new URLSearchParams(window.location.search).get('data') === 'coi'
 
 async function loadCatalog(signal: AbortSignal): Promise<Catalog> {
@@ -37,8 +42,16 @@ function App() {
 
   useEffect(() => {
     const controller = new AbortController()
-    loadCatalog(controller.signal).then(catalog => {
-      if (!controller.signal.aborted) setWorkspace({ catalog, defaults: setCatalog(catalog) })
+    loadCatalog(controller.signal).then(async catalog => {
+      if (controller.signal.aborted) return
+      const defaults = setCatalog(catalog)
+      let initialProgress: GameProgress | undefined
+      if (catalog.technology?.available && catalog.technology.nodes?.length) {
+        // 首次求解也必须使用当前科技。暂时无匹配存盘时仅开放开局科技。
+        initialProgress = await gameProgress(controller.signal)
+        defaults.completedTech = initialProgress.save?.completed_tech ?? []
+      }
+      if (!controller.signal.aborted) setWorkspace({ catalog, defaults, initialProgress })
     }).catch(e => {
       if (!controller.signal.aborted) setError(e instanceof Error ? e.message : '无法读取本地物料目录')
     })
@@ -55,7 +68,7 @@ function App() {
         <p className="text-gray-300">请检查本地服务和规则包配置，修复后重试。</p>
       </div>
       <button className="action primary" onClick={() => { setError(''); setAttempt(n => n + 1) }}>重试加载</button>
-    </> : <p role="status">正在加载{coi ? ' COI 规则包' : '合成示例'}…</p>}
+    </> : <p role="status">正在加载{coi ? ' COI 规则包与科技进度' : '合成示例'}…</p>}
   </main>
 }
 
@@ -74,7 +87,7 @@ function Calculation({ cancel }: { cancel: () => void }) {
   </div>
 }
 
-function Workspace({ catalog, defaults }: WorkspaceProps) {
+function Workspace({ catalog, defaults, initialProgress }: WorkspaceProps) {
   const [settings, setSettings] = useState(defaults)
   const [result, setResult] = useState<Result>()
   const [busy, setBusy] = useState(true)
@@ -94,15 +107,34 @@ function Workspace({ catalog, defaults }: WorkspaceProps) {
     setError('')
   }
 
-  const run = useCallback(async (config: Settings, mode: 'plan' | 'generate') => {
+  const research = useResearchSync(initialProgress, settings.completedTech, completedTech => {
+    invalidate()
+    setSettings(current => ({ ...current, completedTech }))
+  })
+  const nodes = catalog.technology?.available && catalog.technology.nodes
+
+  const run = useCallback(async (config: Settings, mode: 'plan' | 'generate', example = false) => {
     pending.current?.abort()
     const controller = new AbortController()
     pending.current = controller
     setBusy(true)
     setError('')
     try {
-      const next = await solve(config, mode, controller.signal)
+      let next = await solve(config, mode, controller.signal)
       if (controller.signal.aborted) return
+      // 仅在启动或恢复示例时换用可行示例。同步、重新计算均保留玩家输入。
+      if (example && config.completedTech && !next.plan?.feasible) {
+        for (const { target, supply } of quickExamples()) {
+          if (config.targets.some(row => row.id === target.id)) continue
+          const alternative = { ...config, targets: [target], supply }
+          const result = await solve(alternative, mode, controller.signal)
+          if (controller.signal.aborted) return
+          if (!result.plan?.feasible || !result.report?.valid) continue
+          setSettings(alternative)
+          next = result
+          break
+        }
+      }
       setResult(next)
       setRevision(v => v + 1)
       setStale(false)
@@ -118,7 +150,7 @@ function Workspace({ catalog, defaults }: WorkspaceProps) {
   }, [])
 
   useEffect(() => {
-    void run(defaults, 'generate')
+    void run(defaults, 'generate', true)
     return () => pending.current?.abort()
   }, [defaults, run])
 
@@ -129,7 +161,7 @@ function Workspace({ catalog, defaults }: WorkspaceProps) {
     return () => desktop.removeEventListener('change', resize)
   }, [])
 
-  const { plan, blueprint, report, footprint } = result ?? {}
+  const { plan, blueprint, report, footprint, surface } = result ?? {}
   const [firstConflict, ...otherConflicts] = issues(report)
   const notices = [...(result?.blueprint_code_diagnostics ?? []), ...(plan?.diagnostics ?? [])]
   const blocked = blueprint?.metadata?.layout_mode === 'native_preview'
@@ -145,21 +177,27 @@ function Workspace({ catalog, defaults }: WorkspaceProps) {
   const status = busy ? '正在计算…' : error ? '计算失败' : stale ? '结果已过期' : ''
 
   return <>
-    <ZoneHeader catalog={catalog} toggle={toggle} disabled={!result || !!status} code={exportableCode(result)} open={open} />
+    <ZoneHeader catalog={catalog} toggle={toggle} disabled={!result || !!status} code={exportableCode(result)}
+      open={open} research={nodes && nodes.length ? research : undefined}/>
+    {nodes && research.visible && <ResearchDialog nodes={nodes} sync={research}/>}
     <Factory expanded={expanded} toggle={toggle}
-      sidebar={<Sidebar settings={settings} plan={status ? undefined : plan} busy={busy}
+      sidebar={<Sidebar settings={settings} plan={status ? undefined : plan} busy={busy} sync={research}
         error={error}
         onEdit={change => { invalidate(); setSettings({ ...settings, ...change }) }}
         onCancel={invalidate} onRun={mode => run(settings, mode)}
         onExample={example => { setSettings(example); void run(example, 'generate') }}
-        onReset={() => { setSettings(defaults); void run(defaults, 'generate') }} />}>
+        onReset={() => {
+          const next = { ...defaults, completedTech: settings.completedTech }
+          setSettings(next)
+          void run(next, 'generate', true)
+        }} />}>
       <FactoryControls view={view} setView={setView} result={result} status={status} />
       <div className="stage" key={revision} data-stale={!!status}>
         {busy && <Calculation cancel={invalidate} />}
         {plan && view === 'graph' &&
           <ReactFlowProvider><Graph plan={plan}/></ReactFlowProvider>}
         {view === 'layout' && blueprint && report && plan &&
-          <Layout blueprint={blueprint} report={report} plan={plan} footprint={footprint}/>}
+          <Layout blueprint={blueprint} report={report} plan={plan} footprint={footprint} surface={surface}/>}
         {plan && view === 'balance' && <Balance plan={plan}/>}
       </div>
       {(error || !status && (firstConflict || reason || detailsCount || unverified)) &&

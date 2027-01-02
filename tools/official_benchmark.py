@@ -18,7 +18,7 @@ from coi_blueprint.buffers import pipe_boundary  # noqa: E402
 from coi_blueprint.layout import generate_request  # noqa: E402
 from coi_blueprint.production import PlanningRequest  # noqa: E402
 from coi_blueprint.transport import normalize_shape  # noqa: E402
-from tools.compare_layouts import measured_xy, score  # noqa: E402
+from tools.compare_layouts import comparison_request, measured_xy, score  # noqa: E402
 from tools.fetch_official_blueprints import ARCHIVE  # noqa: E402
 
 
@@ -141,7 +141,7 @@ def sections(items, request, iterations):
 
 def run_job(job):
     path, req, pipes = job
-    request = PlanningRequest.from_dict(req)
+    request = comparison_request(req)
     request.comparison_pipes = frozenset(pipes)
     result = dict(request=req, comparison_pipes=sorted(pipes), **generate_request(request))
     dump(path, result)

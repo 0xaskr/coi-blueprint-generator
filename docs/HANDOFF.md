@@ -1,5 +1,23 @@
 # 开发交接
 
+**2027-01-02 · Agent First 与混凝土铺面。** [文档索引](index.md)串联任务、设计、验证、贡献和协作入口，保留原 CI。[归档计划](exec-plans/completed/concrete-surface.md)记录验证结果。Windows 与 WSL 已更新。新图和压缩导出按实际厂区 X、Y 各加一格铺普通混凝土，重复压缩不累加。41 张单图经过原版临时文件夹导入、导出与逐格核对，另有 3 张压缩后更小。见[实测记录](P0.md#混凝土铺面2027-01-02)。运行 `python3 -m unittest tests.test_blueprint_code tests.test_repack -v` 复查。按[验证指南](VALIDATION.md#混凝土铺面)复跑原版矩形边界测试。下一步在游戏平地放置机械零件 12/min 样例，检查 38×10 生产区、39×11 铺面与四仓接入，再查看通料和产量。
+
+**2027-01-01 · 厂界仓储强制校验。** Windows 和 WSL 工作台均已更新。单位仓、散装仓、流体仓随厂界实物流量建仓并计入 XY，工作台显示仓数和仓库占地。旧请求不能再关闭仓储。原版离线读回了 4 个新生成样本和 37 个既有整厂布局，见[实测记录](P0.md)。运行 `COI_LOCAL_INTEGRATION=1 python3 -m unittest tests.test_buffers tests.test_trunks -v` 复查。下一步可在平地放置混凝土板 12/min 的 11×15 方案，接通煤、石灰石、水及成品仓，核对持续吞吐。
+
+**2027-01-01 · 显式原料与手动配方。** Windows 和 WSL 工作台已更新。左栏“配方”可在生成前搜索产物、原料或设备并锁定中间品配方。已核对原料优先、缺口提示、手动覆盖和解除锁定。机械零件 12/min 的铁矿石版为 38×10，原版读回高炉配方及四座仓库。复测运行 `python3 -m unittest tests.test_production tests.test_native_layout -v` 和 `npm --prefix frontend test -- --workers=1 -g '手动选中间品'`。下一步按[验证指南](VALIDATION.md)在游戏内核对矿渣出料和持续产量。
+
+**2027-01-01 · 制造中心透镜与金刚石外供。** Windows 桌面另存外供版。12 期恢复 152×96 内框，第 12 期右侧两仓从上到下接透镜和金刚石，上沿成品仓输出电子产品 IV。复测运行 `H="$PWD/local-data/benchmark/hub-329-iv-fed" V="$PWD/local-data/coi/0.8.9.0" PYTHONPATH="$PWD" python3 local-data/benchmark/hub-329-iv-fed/rebuild/verify.py`。下一步按[供料说明](P0.md)在游戏接上两种原料，观察电子产品 III 共仓和成品持续出货。
+
+**2027-01-01 · 制造中心电子产品 IV 扩建。** Windows 桌面另存电子产品 IV 版。保留 12 期与原料仓侧定位，内框改为 152×108。末期新建 11 台生产设备和 6 座仓库。19 张图通过原版临时库导入和读回。运行 `H="$PWD/local-data/benchmark/hub-329-iv" V="$PWD/local-data/coi/0.8.9.0" PYTHONPATH="$PWD" python3 local-data/benchmark/hub-329-iv/rebuild/verify.py` 可复核。下一步在平地保留四角，从第 11 期换到第 12 期，观察共仓补货和电子产品 IV 出料。见[用量与限制](P0.md)。
+
+**2027-01-01 · 制造中心整包重建。** 基于 [Calen 的第 10 版](https://coigame.com/Blueprint/329/Manufacturing-Hub)制作 12 张独立整厂，另含四角框和 6 张配套图。按原坐标和升级节点合并，不计入生成器的独立求解成绩。19 张图在原版 0.8.9 临时库导入并逐图读回。原文和结果仅在本地。复测可运行 `H="$PWD/local-data/benchmark/hub-329" V="$PWD/local-data/coi/0.8.9.0" PYTHONPATH="$PWD" python3 local-data/benchmark/hub-329/rebuild/verify.py`。下一步在游戏中放置首建图，保留四外角，拆内框切换到第二期。见[测量与限制](P0.md)。
+
+**2027-01-01 · 机器和配方跟随科技。** Windows 和 WSL 工作台均已删除机器阶段上限。配方列表与求解器按同一进度核对机器和原始配方。当前存盘可生成水泥 9/min，31×10 方案通过原版离线读回。重置为初始科技后该配方不可用，重新同步后恢复。运行 `COI_LOCAL_INTEGRATION=1 npm --prefix frontend test -- --workers=1` 可复测。下一步按[验证指南](VALIDATION.md)在游戏完成新研究并存盘后核对配方列表和旧方案状态。
+
+**2027-01-01 · 工作台三种科技模式。** Windows 与 WSL 已更新，当前流程取代下方旧版的探索和选档操作。默认自动同步当前局，手动点选补齐前置，重置只保留初始科技。运输等级随科技选择。计算次数放到生成按钮上方，工作台只显示耗电量。启动或恢复示例时可切换到有效的备选示例。Windows 水泥 9/min 样本通过原版离线读回，见[证据](P0.md)。先运行 `python3 -m unittest tests.test_progress tests.test_server tests.test_native_layout -v`。下一步按[验证指南](VALIDATION.md)在游戏正常存盘后核对进度变化，当前跨存盘与断线重连由合成测试覆盖。
+
+**2026-12-31 · 科技树与当前局存盘跟随。** Windows 与 WSL 已更新。打开工作台“科技树”，可手动点选、按存档导入或点击“跟随当前游戏”。本机 Web API 只提供对局与时钟，科技按存盘更新。已核对 33 份支持格式的存档，两个平台按同一进度生成的 31×6 水泥方案都通过原版离线读回。先运行 `python3 -m unittest tests.test_progress tests.test_server tests.test_native_layout -v`。下一步按[验证指南](VALIDATION.md)在正常游戏过程中核对新研究完成并存盘后的页面更新，当前跨存盘切换由合成用例覆盖。见[数据边界](P0.md)和[匹配策略](ARCHITECTURE.md)。
+
 **2026-12-31 · 制造中心及通用最小割压缩。** Windows 和 WSL 已更新。工作台“导入压缩”支持库 7 单图。用户制造中心保留 1,481 个实体、1,783 对端口和 29 座仓库，152×96 收至 152×94。原图重排与独立生成分开计算。原版离线读回保留旧图 0.7.7 创建标记，严格版本检查有两项预期差异。另重新生成 37 个整厂，7 项缩小，30 项持平，集成钢 B 为 47×44。新归档在 `local-data/benchmark/challenge-v8` 和 `local-data/benchmark/compact-v8`。先运行 `COI_REPACK_ARCHIVE=local-data/benchmark/challenge-v8 COI_REPACK_BASELINE=local-data/benchmark/compact-v7 python3 -m unittest tests.test_repack -v`。下一步用原版游戏复核改道段和 7 座移位仓库，再对阻挡短坡段尝试多条线路联合改道。见[证据](P0.md)、[算法边界](ARCHITECTURE.md)和[复测命令](VALIDATION.md)。
 
 **2026-12-31 · 通用整厂布线与压缩。** 已更新 WSL 和 Windows。当前 37 个[整厂工况](../tools/layout_baseline_v7.json)全部出码并通过 DLL 离线读回。31 个小于人类参考、3 个持平、3 个较大。集成钢 A 为 49×44，B 为 47×46。[原图分析和边界](P0.md)、[复测步骤](VALIDATION.md)。原归档不变，新归档在 `local-data/benchmark/compact-v7`。下一步运行 `COI_FACTORY_ARCHIVE=local-data/benchmark/compact-v7 python3 -m unittest tests.test_trunks -v`，用 4838.5、4838.7、4838.11 检查双排物流与短通道压缩。优先在游戏内复验 4874.31、4874.32、4879.0 的架高分合流、支承与外接。

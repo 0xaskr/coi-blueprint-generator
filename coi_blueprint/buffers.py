@@ -2,13 +2,13 @@
 
 from collections import defaultdict
 from dataclasses import replace
-from math import ceil, fsum
+from math import ceil, fsum, isclose
 
 from .blueprint import Entity
 from .native import Link, _assignments, _port_choices
 from .junctions import splitter
 from .production import EPSILON
-from .transport import normalize_shape, transport_capacity, transport_prototype
+from .transport import available_transport, normalize_shape, transport_capacity
 
 
 STEAM = frozenset(("Product_SteamHi", "Product_SteamLP", "Product_SteamDepleted", "Product_SteamSp"))
@@ -16,6 +16,63 @@ STEAM = frozenset(("Product_SteamHi", "Product_SteamLP", "Product_SteamDepleted"
 
 def pipe_boundary(side, material):
     return material in STEAM or (side == "inputs" and material == "Product_Exhaust")
+
+
+def _direct_pipe(request, snapshot, side, material):
+    # 只有仓储清单确认无兼容仓型才允许直管。科技未解锁和缺失快照均不豁免。
+    return ((pipe_boundary(side, material) or material in getattr(request, "comparison_pipes", ()))
+            and normalize_shape(request.product_shapes.get(material)) == "Pipe"
+            and "storages" in snapshot
+            and not any(material in s["products"] for s in snapshot["storages"].values()))
+
+
+def boundary_diagnostic(blueprint, request, plan):
+    """按最终实线核对厂界流量。共仓的外接口可能有多个，不能按口重复累计整仓速率。"""
+    snapshot = request.prototype_snapshot
+    products = snapshot.get("products", {})
+    expected = {(side, material): rate
+                for side, rates in (("inputs", plan.external_inputs), ("outputs", plan.net_outputs))
+                for material, rate in rates.items()
+                if rate > EPSILON and products.get(material, {}).get("type") != "VirtualProductProto"}
+    used = set()
+    loads = defaultdict(list)
+    for line in blueprint.connections:
+        for side, owner, port in (("inputs", line.source_entity, line.source_port),
+                                  ("outputs", line.target_entity, line.target_port)):
+            used.add((owner, port))
+            loads[owner].append((side, line.material, line.flow))
+
+    actual = defaultdict(float)
+    for entity in blueprint.entities:
+        meta = entity.metadata
+        outside = meta.get("external_ports", 0)
+        free = [p for p in entity.ports if (entity.id, p.id) not in used]
+        if type(outside) is not int or len(free) != outside or free != entity.ports[:outside]:
+            return f"{entity.id} 有未经过仓库的外接端口或厂界端口被占用"
+        if not outside:
+            continue
+        stored = meta.get("stored_product")
+        branches = loads[entity.id]
+        if stored is not None:
+            store = snapshot.get("storages", {}).get(entity.prototype)
+            if not store or stored not in store["products"]:
+                return f"{entity.prototype} 无法储存 {stored}"
+            if not isclose(fsum(flow for _, _, flow in branches), meta["buffer_rate"], abs_tol=EPSILON):
+                return f"{entity.id} 仓库实线流量与缓冲量不一致"
+        for side, material, flow in branches:
+            if stored is not None:
+                if stored != material or meta["buffer_side"] != side:
+                    return f"{entity.id} 仓库物料或进出方向与实线不一致"
+            elif not _direct_pipe(request, snapshot, side, material):
+                return f"{material} 不能绕过厂界仓库"
+            actual[side, material] += flow
+    # 计划表逐配方保留九位小数，跨多条配方汇总后可能有舍入误差。
+    tolerance = EPSILON * len(plan.recipe_runs)
+    for side, material in sorted(expected.keys() | actual.keys()):
+        key = side, material
+        if key not in expected or key not in actual or not isclose(actual[key], expected[key], abs_tol=tolerance):
+            return f"{material} 的厂界{'输入' if side == 'inputs' else '输出'}流量与生产计划不一致"
+    return None
 
 
 def _poses(request, proto, views, key, side, material, rate, outside, inside):
@@ -121,7 +178,7 @@ def attach(request, snapshot, remaining, slots, connected, links, extra, diagnos
 
     for (side, material), group in sorted(groups.items()):
         shape = normalize_shape(request.product_shapes.get(material))
-        proto = transport_prototype(shape, request.preferences)
+        proto = available_transport(shape, request, snapshot)
         capacity = transport_capacity(snapshot, proto)
         if not capacity or proto in (request.locked_prototypes or ()):
             diagnostics.append(f"{material} 缓冲仓没有可用的运输原型")
@@ -148,10 +205,7 @@ def attach(request, snapshot, remaining, slots, connected, links, extra, diagnos
         lanes = max(1, ceil((fsum(r for _, _, r in group)-EPSILON)/limit))
         trunks = _trunks(branches, lanes, limit) if can_split else [[item] for item in branches]
         stores = _stores(snapshot, request, material, shape, len(trunks))
-        if ((pipe_boundary(side, material) or material in getattr(request, "comparison_pipes", ()))
-                and can_split and shape == "Pipe"
-                and not any(material in s["products"] for s in snapshot.get("storages", {}).values())):
-            # 仅原版没有仓型才允许直管。禁止通过锁定仓库绕过缓冲约束。
+        if can_split and _direct_pipe(request, snapshot, side, material):
             from .junctions import _poses as junction_poses
 
             for route in trunks:

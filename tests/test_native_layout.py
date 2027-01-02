@@ -55,6 +55,23 @@ def native_request():
     }
 
 
+def buffered_request():
+    request = native_request()
+    request.pop("rectangle")
+    request["layout_iterations"] = 3000
+    snapshot = request["rules"]["prototype_snapshot"]
+    snapshot["products"] = {k: {"type": "FluidProductProto", "is_recyclable": False} for k in ("B", "C", "Water")}
+    rotations = []
+    for d, (dx, dy) in enumerate(((1, 0), (0, 1), (-1, 0), (0, -1))):
+        ports = [{"name": name, "dir": role, "shape": "IoPortShape_Pipe", "x": sign*dx, "y": sign*dy,
+                  "z": 0, "dx": sign*dx, "dy": sign*dy, "transport_only": False}
+                 for name, role, sign in (("A", "Input", -1), ("X", "Output", 1))]
+        rotations.append(dict(rot=d, l=-1, r=1, b=-1, t=1, ports=ports,
+                              cells=[[x, y] for x in range(-1, 2) for y in range(-1, 2)]))
+    snapshot["storages"] = {"tank": {"products": ["B", "C", "Water"], "rotations": rotations}}
+    return request
+
+
 class LibraryReader:
     def __init__(self, data):
         self.data = iter(data)
@@ -90,6 +107,30 @@ class LibraryReader:
 
 
 class NativeLayoutTests(unittest.TestCase):
+    def test_recycled_feed_is_optional_even_when_its_recipe_has_a_smaller_layout(self):
+        request = buffered_request()
+        rules = request["rules"]
+        snapshot = rules["prototype_snapshot"]
+        snapshot["products"]["recovered"] = {"type": "FluidProductProto", "is_recyclable": True}
+        snapshot["storages"]["tank"]["products"].append("recovered")
+        snapshot["machines"]["sink"]["recipes"]["recycle"] = {
+            "inputs": {"recovered": ["W"]}, "outputs": {"B": ["N"], "C": ["S"]},
+        }
+        rules["recipes"].append({"id": "recycle", "machine": "sink", "inputs": {"recovered": 1},
+                                 "outputs": {"B": 1, "C": 2}})
+        rules["product_shapes"]["recovered"] = "Pipe"
+        request["auto_external_materials"] = ["recovered"]
+        original = generate_from_dict(request)
+        self.assertTrue(original["blueprint_code"], original["blueprint_code_diagnostics"])
+        self.assertEqual(original["plan"]["external_inputs"], {})
+        self.assertEqual(original["plan"]["machines_by_type"], {"source": 1, "sink": 1})
+        for change in ({"external_supply": {"recovered": 1}},
+                       {"locked_recipes": {"B": "recycle"}}, {"disabled_recipes": ["z_producer@plan"]}):
+            with self.subTest(change=change):
+                result = generate_from_dict(dict(request, **change))
+                self.assertEqual(result["plan"]["external_inputs"], {"recovered": 1})
+                self.assertEqual(result["plan"]["machines_by_type"], {"sink": 1})
+
     def test_native_ports_and_encoded_trajectory_match_raw_geometry(self):
         result = generate_from_dict(native_request())
         self.assertTrue(result["report"]["valid"], result["report"])
@@ -268,6 +309,27 @@ class NativeLayoutTests(unittest.TestCase):
         self.assertIsNotNone(result["blueprint"])
         self.assertIsNone(result["blueprint_code"])
         self.assertIn("超过 PipeT1 的容量 60/min", result["blueprint_code_diagnostics"][0])
+
+    def test_auto_transport_respects_research_and_never_downgrades_explicit_tier(self):
+        request = native_request()
+        request["rules"]["prototype_snapshot"]["research"] = [
+            dict(id="pipe"+str(tier), initial=False, any_parent=False, parents=[], unlocks=[f"PipeT{tier}"])
+            for tier in (1, 2, 3)]
+        request["progress"] = {"completed_tech": ["pipe1", "pipe2"]}
+        request["preferences"] = {}
+        result = generate_from_dict(request)
+        self.assertIsNotNone(result["blueprint_code"], result["blueprint_code_diagnostics"])
+        connection, = result["blueprint"]["connections"]
+        self.assertEqual((connection["transport"], connection["capacity"]), ("PipeT2", 200))
+        request["preferences"]["transport_tier"] = 3
+        result = generate_from_dict(request)
+        self.assertIsNone(result["blueprint_code"])
+        self.assertIn("PipeT3 尚未解锁", result["blueprint_code_diagnostics"][0])
+        request["preferences"]["transport_tier"] = "auto"
+        request["progress"]["completed_tech"] = []
+        result = generate_from_dict(request)
+        self.assertIsNone(result["blueprint_code"])
+        self.assertIn("缺少已解锁", result["blueprint_code_diagnostics"][0])
 
     def test_missing_transport_capacity_keeps_preview_and_rejects_code(self):
         request = native_request()

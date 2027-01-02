@@ -25,7 +25,9 @@ export function FactoryControls({ result, view, setView, status }: {
   const junctions = blueprint?.entities.filter(isMiniZip).length ?? 0
   const lifts = blueprint?.entities.filter(e => e.prototype.startsWith('LiftIoPortShape_')).length ?? 0
   const balancers = blueprint?.entities.filter(e => e.prototype.startsWith('Zipper_')).length ?? 0
-  const storage = blueprint?.entities.filter(e => e.metadata?.stored_product).length ?? 0
+  const stores = blueprint?.entities.filter(e => e.metadata?.stored_product) ?? []
+  const inStores = stores.filter(e => e.metadata?.buffer_side === 'inputs').length
+  const storageArea = stores.reduce((sum, e) => sum + e.width * e.length, 0)
   const direct = blueprint?.connections.filter(isDirect).length ?? 0
   return <div className="factoryActions flex flex-wrap items-center gap-x-4 border-b border-gray-700">
     <nav className="flex grow">
@@ -39,7 +41,9 @@ export function FactoryControls({ result, view, setView, status }: {
     <div className="stats flex flex-wrap items-center justify-end gap-3 px-4 text-sm">
       {plan && <>
         <span title="生产设备数量"><CubeIcon />生产机 {plan.machine_count} 台</span>
-        {storage > 0 && <span title="进出厂仓库均计入蓝图占地">缓冲仓 {storage} 座</span>}
+        {stores.length > 0 && <span title={`进料仓 ${inStores} 座，出料仓 ${stores.length - inStores} 座。仓库占地已计入 XY 包围盒`}>
+          缓冲仓 {stores.length} 座 · {fmt(storageArea)} 格
+        </span>}
         {lifts > 0 && <span>升降机 {lifts} 台</span>}
         {balancers > 0 && <span>平衡器 {balancers} 台</span>}
         {junctions > 0 && <span title="分合流器单独计数"><ShareIcon />分合流器 {junctions} 个</span>}

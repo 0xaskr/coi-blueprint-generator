@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import unittest
 
-from coi_blueprint.blueprint_code import BlobWriter
+from coi_blueprint.blueprint_code import BlobWriter, ConcreteSurface
 from coi_blueprint.library import LibraryBlueprint
 from coi_blueprint.prototypes import validate_snapshot
 from coi_blueprint.repack import Factory, Layout, repack, tighten
@@ -79,8 +79,21 @@ class RepackTests(unittest.TestCase):
         new = LibraryBlueprint(result["blueprint_code"])
         self.assertEqual((new.version, new.save, new.description), ("0.7.7", 234, "保留说明"))
         self.assertEqual(new.records[0].recipes, ("first", "second"))
-        self.assertEqual(LibraryBlueprint(new.write(old.records)).data, old.data)
+        self.assertIsNone(old.surface)
+        self.assertEqual(new.surface, ConcreteSurface(0, 1, 4, 2))
+        self.assertEqual(result["surface"], new.surface.to_dict())
+        self.assertEqual(new.records[0].transform[:2], (0, 1))
+        self.assertEqual(LibraryBlueprint(new.write(old.records, surface=old.surface)).data, old.data)
         self.assertEqual(repack(result["blueprint_code"], sample())["blueprint_code"], result["blueprint_code"])
+
+    def test_rejects_custom_or_damaged_surface(self):
+        doc = LibraryBlueprint(repack(fixture(), sample())["blueprint_code"])
+        custom = doc.write(doc.records, surface=ConcreteSurface(0, 1, 5, 2))
+        with self.assertRaisesRegex(ValueError, "自定义地表"):
+            repack(custom, sample())
+        for raw in (doc.data[:-1], doc.data + bytes(1), doc.data.replace(b"DefaultConcrete", b"AnotherConcrete")):
+            with self.assertRaises(ValueError):
+                repack(wrap(raw), sample())
 
     def test_long_corridor_and_last_accepted_layout(self):
         source = LibraryBlueprint(fixture())
@@ -192,7 +205,15 @@ class RepackTests(unittest.TestCase):
             saved, = json.loads((root/f"{name}.json").read_bytes()).values()
             doc = LibraryBlueprint(saved)
             if name == "challenge":
-                self.assertEqual(doc.data, LibraryBlueprint(result["blueprint_code"]).data)
+                paved = LibraryBlueprint(result["blueprint_code"])
+                # 旧图最低 Y 为 -2。加地表时整图北移两格，逐字节检查全部配置和几何。
+                def north(p):
+                    return (p[0], p[1]+2, *p[2:]) if p else ()
+                moved = [replace(r, transform=north(r.transform), pivots=tuple(map(north, r.pivots)),
+                                 pillars=tuple(map(north, r.pillars))) for r in doc.records]
+                self.assertEqual(paved.surface, ConcreteSurface(0, 0, 153, 95))
+                self.assertEqual(paved.data, LibraryBlueprint(doc.write(moved, surface=paved.surface)).data)
+                self.assertEqual(LibraryBlueprint(paved.write(doc.records, surface=None)).data, doc.data)
             board = Layout(factory, doc.records)
             details, = json.loads((root/f"{name}-readback.json").read_bytes())
             self.assertTrue(details["GameParse"] and details["SummaryExtracted"])

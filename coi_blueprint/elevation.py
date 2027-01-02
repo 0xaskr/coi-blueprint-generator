@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from .compact import DIRECTIONS, _front, _inside
-from .transport import transport_prototype
+from .transport import available_transport
 
 
 def transport_rule(snapshot, transport):
@@ -45,7 +45,7 @@ def roof(entity, snapshot):
 def external_spans(request):
     spans = {}
     for material, shape in request.product_shapes.items():
-        transport = transport_prototype(shape, request.preferences)
+        transport = available_transport(shape, request, request.prototype_snapshot)
         rule = pipe_rule(request.prototype_snapshot, transport)
         if rule:
             spans[material] = 2*rule["max_pillar_support_radius"]+1

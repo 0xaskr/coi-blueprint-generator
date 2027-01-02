@@ -2,28 +2,24 @@
 import { Switch } from '@headlessui/react'
 import {
   ArrowLeftStartOnRectangleIcon, ArrowPathIcon, ArrowRightEndOnRectangleIcon,
-  ArrowsPointingInIcon, CheckIcon, ChevronDownIcon, Cog6ToothIcon, PlusIcon, XMarkIcon,
+  CalculatorIcon, CheckIcon, ChevronDownIcon, Cog6ToothIcon, PlusIcon, XMarkIcon,
 } from '@heroicons/react/24/outline'
 import { PlayIcon } from '@heroicons/react/24/solid'
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { ProductIcon } from './Icons'
 import ProductSelector from './ProductSelector'
+import RecipePicker from './RecipePicker'
 import ResearchPicker from './ResearchPicker'
+import { lockedPrototypes, type ResearchSync } from './research'
 import {
-  fmt, machine, materialName, materials, recipeCandidates, recipeInfo, technologyInfo,
+  fmt, machine, materialName, materials, quickExamples, recipeCandidates, recipeInfo, recipeUnlocked, technologyInfo,
   type Plan, type RateRow, type Settings, usingGameData, versionInfo,
 } from './model'
-
-const examples = [
-  { target: { id: 'Product_Bread', rate: '24' }, supply: [{ id: 'Product_Wheat', rate: '16' }] },
-  { target: { id: 'Product_Cement', rate: '9' }, supply: [
-    { id: 'Product_Limestone', rate: '27' }, { id: 'Product_Coal', rate: '4.5' },
-  ] },
-]
 
 type GoalCardProps = {
   goal: RateRow
   resultCount?: number
+  shortfall?: number
   status: string
   input: boolean
   onUpdate: (goal: RateRow) => void
@@ -32,9 +28,11 @@ type GoalCardProps = {
   recipe?: ReactNode
 }
 
-function GoalCard({ goal, input, resultCount, status, onUpdate, onEdit, onRemove, recipe }: GoalCardProps) {
+function GoalCard({ goal, input, resultCount, shortfall = 0, status, onUpdate, onEdit, onRemove, recipe }: GoalCardProps) {
   const name = materialName(goal.id)
-  const fulfilled = resultCount !== undefined && (input || resultCount >= +goal.rate)
+  const unused = input && resultCount === 0 && +goal.rate > 0
+  const fulfilled = resultCount !== undefined && !unused && (input || resultCount >= +goal.rate)
+  const needed = shortfall && +goal.rate > 0 ? Number((+goal.rate + shortfall).toFixed(9)) : 0
   return <div data-goal-fulfilled={fulfilled || undefined}
     className="output-goal min-w-0 overflow-hidden">
     <div className="flex items-center justify-between gap-2 px-2.5 py-2">
@@ -54,7 +52,11 @@ function GoalCard({ goal, input, resultCount, status, onUpdate, onEdit, onRemove
     </div>
     {recipe}
     <div className="goal-rate flex items-center gap-1.5 px-3 py-1.5 text-xs">
-      {resultCount === undefined ? status : <>
+      {needed ? <>
+        <span className="mr-auto">缺 {fmt(shortfall)} / 分钟</span>
+        <button type="button" className="text-teal-300 hover:underline"
+          onClick={() => onUpdate({ ...goal, rate: String(needed) })}>上限调至 {needed}</button>
+      </> : unused ? '当前方案未用到该输入' : resultCount === undefined ? status : <>
         <span className="mr-auto">{input ? '实际外供' : '预计净输出'}</span>
         {fulfilled && <CheckIcon className="size-3.5" />}
         <span>{fmt(resultCount)} / 分钟</span>
@@ -65,6 +67,7 @@ function GoalCard({ goal, input, resultCount, status, onUpdate, onEdit, onRemove
 
 type Props = {
   settings: Settings
+  sync: ResearchSync
   plan?: Plan
   busy: boolean
   error: string
@@ -75,14 +78,16 @@ type Props = {
   onReset: () => void
 }
 
-export function Sidebar({ settings, plan, busy, error, onEdit, onRun, onExample, onCancel, onReset }: Props) {
+export function Sidebar({ settings, sync, plan, busy, error, onEdit, onRun, onExample, onCancel, onReset }: Props) {
   type Kind = 'targets' | 'supply'
   const [picker, setPicker] = useState<{kind: Kind; index: number}>()
+  const [pickingRecipe, setPickingRecipe] = useState(false)
   const tech = technologyInfo()
   const version = versionInfo()
   const research = tech.available && tech.nodes?.length ? tech.nodes : undefined
-  const presets = usingGameData() ? examples.filter(({ target, supply }) =>
-    [target, ...supply].every(row => materials.includes(row.id))) : []
+  const unavailable = useMemo(() => lockedPrototypes(research ?? [], settings.completedTech),
+    [research, settings.completedTech])
+  const presets = quickExamples()
   const available = (kind: Kind, index: number) =>
     materials.filter(id => !settings[kind].some((row, i) => i !== index && row.id === id))
 
@@ -93,22 +98,30 @@ export function Sidebar({ settings, plan, busy, error, onEdit, onRun, onExample,
     onEdit({ [kind]: rows })
   }
 
+  function selectRecipe(output: string, id?: string) {
+    const lockedRecipes = { ...settings.lockedRecipes }
+    if (id) lockedRecipes[output] = id
+    else delete lockedRecipes[output]
+    onEdit({ lockedRecipes })
+    setPickingRecipe(false)
+  }
+
   function recipeChoice(output: string) {
-    const choices = recipeCandidates(output)
-    if (choices.length < 2) return null
+    const candidates = recipeCandidates(output)
+    const choices = candidates.filter(recipe => recipeUnlocked(recipe, unavailable))
     const locked = settings.lockedRecipes[output]
+    if (!locked && candidates.length && !choices.length) {
+      return <p className="px-2.5 pb-2 text-xs text-amber-300">当前科技尚未解锁可用配方</p>
+    }
+    if (!locked && candidates.length < 2) return null
     const selected = locked ?? plan?.recipe_runs.find(run => run.output_rates[output])?.recipe_id
     const name = materialName(output)
-    function select(id?: string) {
-      const lockedRecipes = { ...settings.lockedRecipes }
-      if (id) lockedRecipes[output] = id
-      else delete lockedRecipes[output]
-      onEdit({ lockedRecipes })
-    }
     return <div key={output} className="flex min-w-0 gap-2 px-2.5 pb-2 items-center text-xs">
       <select aria-label={name + '配方'} className="min-w-0 flex-1" value={selected ?? ''} title={selected}
-        onChange={e => select(e.target.value)}>
+        onChange={e => selectRecipe(output, e.target.value)}>
         <option value="">自动选择配方</option>
+        {locked && !choices.some(recipe => recipe.id === locked) &&
+          <option value={locked} disabled>科技未解锁 · {recipeInfo(locked)?.name ?? locked}</option>}
         {choices.map(recipe => {
           const inputs = Object.keys(recipe.inputs).map(materialName).join('、')
           const label = recipe.primary_output ? machine(recipe.machine)?.name : recipe.name
@@ -119,7 +132,7 @@ export function Sidebar({ settings, plan, busy, error, onEdit, onRun, onExample,
       </select>
       <button type="button" className={locked ? 'text-amber-300' : 'text-teal-300'} disabled={!selected}
         aria-label={(locked ? '解除锁定' : '锁定') + name + '配方'} title={locked ? '恢复自动选择' : '锁定当前配方'}
-        onClick={() => select(locked ? undefined : selected)}>{locked ? '已锁定' : '自动'}</button>
+        onClick={() => selectRecipe(output, locked ? undefined : selected)}>{locked ? '已锁定' : '自动'}</button>
     </div>
   }
 
@@ -140,6 +153,8 @@ export function Sidebar({ settings, plan, busy, error, onEdit, onRun, onExample,
           <GoalCard key={goal.id} goal={goal} input={input} status={status}
             recipe={!input && recipeChoice(goal.id)}
             resultCount={rates && (rates[goal.id] ?? 0)}
+            shortfall={input && !settings.targets.some(row => row.id === goal.id)
+              ? plan?.shortfalls?.[goal.id] : undefined}
             onUpdate={row => update(kind, i, row)}
             onEdit={() => setPicker({ kind, index: i })}
             onRemove={() => update(kind, i)} />
@@ -149,7 +164,7 @@ export function Sidebar({ settings, plan, busy, error, onEdit, onRun, onExample,
             <PlusIcon className="size-4"/>{input ? '添加外供物品' : '添加目标物品'}
           </button>}
       </div>
-      {input && usingGameData() && <p className="text-xs text-gray-400">未指定时按规则自动外供，填 0 可禁止。</p>}
+      {input && usingGameData() && <p className="text-xs text-gray-400">自动选配方时优先用已填原料，填 0 可禁止该项外供。</p>}
     </section>
   }
 
@@ -162,10 +177,8 @@ export function Sidebar({ settings, plan, busy, error, onEdit, onRun, onExample,
       if (output && recipeCandidates(output).length > 1) outputs.add(output)
     }
     for (const target of settings.targets) outputs.delete(target.id)
-    if (!outputs.size && !research) return null
+    if (!outputs.size) return null
     return <div className="grid gap-2">
-      {research && <ResearchPicker nodes={research} completed={settings.completedTech}
-        onChange={completedTech => onEdit({ completedTech })} />}
       {[...outputs].map(output => <div key={output} className="min-w-0 rounded border border-gray-700 bg-gray-800">
         <div className="px-2.5 py-2">{materialName(output)}</div>
         {recipeChoice(output)}
@@ -183,66 +196,25 @@ export function Sidebar({ settings, plan, busy, error, onEdit, onRun, onExample,
             <ProductIcon id={target.id} size={20}/>{materialName(target.id)} {target.rate}
           </button>)}
       </div>}
+      {research && <ResearchPicker nodes={research} sync={sync} />}
       {goals('targets')}
       {goals('supply')}
-      {usingGameData() && <section>
-        <h2><ArrowsPointingInIcon/>最小化 XY 占地</h2>
-        <p className="text-[13px] text-gray-400">满足产量和连线要求后，先最小化面积，同面积优先接近正方形，再缩短线路。</p>
-        <div className="grid grid-cols-[1fr_auto] gap-3 text-gray-300">
-          <label className="grid gap-1.5 min-w-0">
-            紧凑搜索
-            <select className="min-w-0" value={settings.layoutIterations} title="每种连接方案的基础预算。复杂产线会追加分组搜索，安装加速器后可多进程并行，深入档可能需要几分钟。"
-              onChange={e => onEdit({ layoutIterations: +e.target.value })}>
-              <option value={300}>快速 · 300 次</option>
-              <option value={3000}>标准 · 3,000 次</option>
-              <option value={30000}>深入 · 30,000 起</option>
-            </select>
-          </label>
-          <label className="grid gap-1.5">
-            运输等级
-            <select value={settings.transportTier} title="平带最高 T3，散货带和管道最高 T4，熔融金属槽不分等级。"
-              onChange={e => onEdit({ transportTier: +e.target.value })}>
-              {[1, 2, 3, 4].map(tier => <option key={tier} value={tier}>T{tier}{tier === 3 && ' · 默认'}</option>)}
-            </select>
-          </label>
-        </div>
-        {settings.transportTier === 4 && <p className="text-xs text-gray-400">平带最高 T3，散货带和管道使用 T4。</p>}
-        <p className="text-xs text-gray-400">进出厂同料共仓，吞吐不足时增仓。剩余废气就近接烟囱，全部设备计入占地。</p>
-      </section>}
       <section className="grid gap-3">
-        <h2><Cog6ToothIcon/>配方与科技</h2>
+        <div className="flex items-center justify-between">
+          <h2><Cog6ToothIcon/>配方</h2>
+          <button type="button" className="flex items-center gap-1 text-teal-300 hover:text-teal-100"
+            onClick={() => setPickingRecipe(true)}><PlusIcon className="size-4"/>手动选择配方</button>
+        </div>
         {recipeChoices()}
-        {usingGameData() ? <label className="flex items-center justify-between text-gray-300">
-          机器阶段上限
-          <select className="w-29" value={settings.maxTier}
-            onChange={e => onEdit({ maxTier: e.target.value })}>
-            <option value="">自动</option>
-            {(tech.tier_options ?? []).map(tier =>
-              <option key={tier} value={tier}>阶段 {tier}</option>)}
-          </select>
-        </label> : <label className="flex items-center justify-between text-gray-300">
+        {!usingGameData() && <label className="flex items-center justify-between text-gray-300">
           解锁高级甲机
           <Switch aria-label="解锁高级甲机" checked={settings.advanced} onChange={advanced => onEdit({ advanced })}
             className="group inline-flex h-5 w-9 items-center rounded-full bg-gray-700 data-checked:bg-teal-600">
             <span className="translate-x-1 group-data-checked:translate-x-5 size-3 rounded-full bg-white transition"/>
           </Switch>
         </label>}
-        <label className="flex items-center justify-between text-gray-300">
-          电力上限 (kW)
-          <input type="number" step="any" min="0" className="w-29 text-right" placeholder="不限制"
-            value={settings.power} onChange={e => onEdit({ power: e.target.value })}/>
-        </label>
-        {settings.power && <label className="flex justify-between items-center text-gray-300">
-          超出预算时
-          <select className="w-29" value={settings.strict ? 'strict' : 'planning'}
-            onChange={e => onEdit({ strict: e.target.value === 'strict' })}>
-            <option value="strict">排除方案</option>
-            <option value="planning">显示差额</option>
-          </select>
-        </label>}
         {usingGameData() && <div className="text-xs text-gray-400 grid gap-1">
-          <p>{tech.tier_description}</p>
-          <p>{tech.description ?? '真实科技解锁图未导出，阶段上限只用于规划约束。'}</p>
+          {tech.description && <p>{tech.description}</p>}
           {version && <p>{version.game_version} · {version.steam_build
             ? '原型 Steam Build ' + version.steam_build : '缺少原型快照'}
             {!!version.native_recipe_count && ' · 原版核对 ' + version.native_recipe_count + ' 条配方'}
@@ -252,6 +224,16 @@ export function Sidebar({ settings, plan, busy, error, onEdit, onRun, onExample,
       </section>
     </div>
     <div className="shrink-0 border-t border-gray-700 p-4 grid gap-2 bg-zinc-950">
+      {usingGameData() && <div className="flex items-center justify-between gap-2 mb-1">
+        <h2 id="calculation-count" className="flex items-center gap-2 shrink-0"><CalculatorIcon/>计算次数</h2>
+        <select aria-labelledby="calculation-count" className="min-w-0" value={settings.layoutIterations}
+          title="每种连接方案的基础次数。复杂产线会追加搜索。"
+          onChange={e => onEdit({ layoutIterations: +e.target.value })}>
+          <option value={300}>快速 · 300 次</option>
+          <option value={3000}>标准 · 3,000 次</option>
+          <option value={30000}>深入 · 30,000 次起</option>
+        </select>
+      </div>}
       {error && <div className="md:hidden text-amber-300" role="alert">{error}</div>}
       {busy ? <button type="button" className="action" onClick={onCancel}>取消计算</button> :
         <button className="action primary" type="submit"><PlayIcon className="size-4" />生成蓝图</button>}
@@ -260,6 +242,8 @@ export function Sidebar({ settings, plan, busy, error, onEdit, onRun, onExample,
         <button className="action" type="button" onClick={onReset} title="恢复示例目标" aria-label="恢复示例目标"><ArrowPathIcon className="size-4"/></button>
       </div>
     </div>
+    {pickingRecipe && <RecipePicker settings={settings} plan={plan} unavailable={unavailable}
+      onClose={() => setPickingRecipe(false)} onSelect={selectRecipe}/>}
     {picker && <ProductSelector available={available(picker.kind, picker.index)}
       onClose={() => setPicker(undefined)}
       onSelect={id => {

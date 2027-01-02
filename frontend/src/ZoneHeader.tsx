@@ -1,17 +1,19 @@
 // Sextant app/routes/zone/ZoneHeader.tsx · adapted 2026-12-27 · GPL-3.0-only
 import {
-  ArrowDownTrayIcon, ArrowUpTrayIcon, Bars3Icon, CheckIcon, ClipboardDocumentIcon, QuestionMarkCircleIcon,
+  ArrowDownTrayIcon, ArrowUpTrayIcon, Bars3Icon, BeakerIcon, CheckIcon, ClipboardDocumentIcon, QuestionMarkCircleIcon,
 } from '@heroicons/react/24/outline'
 import { useEffect, useState } from 'react'
 import { SelectorDialog } from './Dialog'
 import { BlueprintMark } from './Icons'
 import type { Catalog } from './model'
+import type { ResearchSync } from './research'
 
-export function ZoneHeader({ catalog, toggle, disabled, code, open }: {
+export function ZoneHeader({ catalog, toggle, disabled, code, open, research }: {
   catalog: Catalog
   toggle: () => void
   disabled: boolean
   code?: string
+  research?: ResearchSync
   open: (dialog: 'check' | 'export') => void
 }) {
   const [help, setHelp] = useState(false)
@@ -47,6 +49,11 @@ export function ZoneHeader({ catalog, toggle, disabled, code, open }: {
       {!!version?.native_recipe_count && <span className="ml-3 max-lg:hidden">已核对 {version.native_recipe_count} 条原版配方</span>}
     </span>
     <div className="flex-1" />
+    {research && <button className="head-action tech-launch" onClick={research.open}
+      title="科技树与游戏进度" aria-label="科技树">
+      <BeakerIcon className="size-5"/><span>科技树</span>
+      {research.mode === 'auto' && <i className={research.warning ? 'waiting' : ''}/>}
+    </button>}
     <button title={coi ? '导入游戏蓝图并压缩，或校验内部 JSON' : '导入校验'} aria-label={coi ? '导入压缩' : '导入校验'} onClick={() => open('check')} className="head-action">
       <ArrowUpTrayIcon className="size-5" /><span>{coi ? '导入压缩' : '导入校验'}</span>
     </button>
@@ -67,9 +74,12 @@ export function ZoneHeader({ catalog, toggle, disabled, code, open }: {
           {version.verified_on && '核验日期 ' + version.verified_on + '。'}</p>}
         <p>目标量按每分钟净输出填写，产线内部的消耗另算。</p>
         {coi && <>
+          {research && <p>默认自动同步，每 10 秒匹配当前局的存档，研究在存盘后生效。点选科技自动补齐前置，再点取消。手动编辑和重置为初始科技都会停止同步。</p>}
           <p>更换目标或外供物品后可直接填写数量。选择配方会锁定该物料的生产方式，点“已锁定”可恢复自动选择。</p>
+          <p>进出厂物料按原版规则经过单位仓、散装仓或流体仓。副产物外送也要入仓，厂内周转可直连。原版没有兼容仓时，蒸汽可直管进出，外供废气可直管接入，剩余废气接烟囱。</p>
+          <p>生成或压缩时都会铺普通混凝土，在 XY 包围盒右侧和上方各多铺一格。</p>
           <p>点击“导入压缩”粘贴游戏里的单张 B 码。保留配方、原仓库和端口连接，重新排布并导出。原有外部运输需在游戏内接回。</p>
-          <p>紧凑搜索优先缩小设备与内部线路的 XY 包围盒，外接虚线不计入面积。增加搜索次数可能改善布局，也会增加等待时间。只有经过证明的结果才标注最小面积和适用范围。</p>
+          <p>XY 包围盒包含全部仓库、烟囱、生产设备和内部线路，外接虚线不计入面积。增加计算次数可能缩小布局，也会增加等待时间。只有经过证明的结果才标注最小面积和适用范围。</p>
         </>}
         <p>拖动节点整理生产网络，点击物料或连线追踪流向。滚轮缩放，按住 Shift 悬停查看缩小的节点。网络图的位置不会改变地块坐标。</p>
         <p>生成后默认显示蓝图预览，可切到生产网络查看物料流向。内部 JSON 只用于调试和校验。</p>

@@ -25,6 +25,36 @@ def shared_request(completed=None):
 
 
 class ProductionTests(unittest.TestCase):
+    def test_explicit_feed_wins_over_cheaper_automatic_feed_for_an_intermediate(self):
+        request = {
+            "rules": {
+                "machines": [{"id": "unit"}],
+                "recipes": [
+                    {"id": "cheap", "machine": "unit", "inputs": {"other": 1, "fuel": 1},
+                     "outputs": {"liquid": 4}},
+                    {"id": "primary", "machine": "unit", "inputs": {"ore": 3, "fuel": 1},
+                     "outputs": {"liquid": 2, "residue": 1}},
+                    {"id": "cast", "machine": "unit", "inputs": {"liquid": 2}, "outputs": {"part": 1}},
+                ],
+            },
+            "auto_external_materials": ["ore", "other", "fuel"],
+            "targets": {"part": 1},
+            "external_supply": {"ore": 3, "fuel": 1},
+        }
+        result = plan_from_dict(request)
+        self.assertEqual(result["external_inputs"], {"ore": 3, "fuel": 1})
+        self.assertEqual(result["net_outputs"], {"part": 1, "residue": 1})
+        limited = plan_from_dict(dict(request, external_supply={"ore": 2}))
+        self.assertFalse(limited["feasible"])
+        self.assertEqual(limited["shortfalls"], {"ore": 1})
+        self.assertNotIn("other", limited["external_inputs"])
+        for change in ({"locked_recipes": {"liquid": "cheap"}}, {"external_supply": {"ore": 0}},
+                       {"disabled_recipes": ["primary"]}):
+            with self.subTest(change=change):
+                alternative = plan_from_dict(dict(request, **change))
+                self.assertTrue(alternative["feasible"])
+                self.assertEqual(alternative["external_inputs"], {"other": .5, "fuel": .5})
+
     def test_shared_intermediate_matches_hand_calculation(self):
         result = plan_from_dict(shared_request())
         self.assertTrue(result["feasible"])

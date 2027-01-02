@@ -81,7 +81,7 @@ def _walk(spec, n):
 
 
 def expand(network, request, trees):
-    if network.diagnostics or not request.preferences.get("buffer_io"):
+    if network.diagnostics or not request.buffer_io:
         raise ValueError("需要有效的带仓生产网络")
     variants, groups = contract(network)
     if not isinstance(trees, list) or len(trees) != len(groups):

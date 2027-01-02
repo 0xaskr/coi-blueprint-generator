@@ -9,7 +9,7 @@ from typing import Any, Mapping
 
 from .blueprint import Blueprint, Entity, Port
 from .production import EPSILON, PlanningRequest, ProductionPlan, plan_production
-from .transport import normalize_shape, transport_capacity, transport_prototype
+from .transport import available_transport, normalize_shape, transport_capacity
 
 
 @dataclass(frozen=True)
@@ -153,7 +153,7 @@ def layout_production(request: PlanningRequest, *, shared=False) -> ProductionPl
         candidates.append((area, plan))
     if not candidates:
         return initial
-    return min(candidates, key=lambda item: item[0])[1]
+    return min(candidates, key=lambda item: (request.supply_priority(item[1].external_inputs), item[0]))[1]
 
 
 def _assignments(choices: list[list[Port]], connected: set[int]):
@@ -301,7 +301,10 @@ def build_network(request: PlanningRequest, plan: ProductionPlan, entities: list
         demand = plan.internal_flow[material] - plan.external_inputs.get(material, 0)
         if demand <= EPSILON:
             continue
-        proto = transport_prototype(request.product_shapes.get(material), request.preferences)
+        proto = available_transport(request.product_shapes.get(material), request, snapshot)
+        if not proto and request.preferences.get("transport_tier") == "auto":
+            diagnostics.append(f"物料 {material} 缺少已解锁且容量可核验的运输原型")
+            continue
         capacity = transport_capacity(snapshot, proto) if proto else None
         if capacity is None:
             diagnostics.append(f"物料 {material} 的原版运输原型 {proto or '未知'} 缺少有效快照容量")
@@ -334,12 +337,12 @@ def build_network(request: PlanningRequest, plan: ProductionPlan, entities: list
 
     for (machine, side, material), rate in remaining.items():
         if (rate > EPSILON and slots[machine].index((side, material)) in connected[machine]
-                and not (request.preferences.get("buffer_io") and shared and physical.get((machine, side, material), 0) <= 1)):
+                and not (request.buffer_io and shared and physical.get((machine, side, material), 0) <= 1)):
             slots[machine].append((side, material))
 
     # 在选择物理端口前声明要共用的外供。与内部连接一样，重新按原计划算每一支的负荷。
     extra = {}
-    if request.preferences.get("buffer_io"):
+    if request.buffer_io:
         from .buffers import attach
 
         if feeds:
@@ -357,7 +360,7 @@ def build_network(request: PlanningRequest, plan: ProductionPlan, entities: list
             rates = [remaining.get((k, "inputs", material), 0) for k in (a, b)]
             shape = request.product_shapes.get(material)
             proto = snapshot["mini_zips"].get(normalize_shape(shape))
-            transport = transport_prototype(shape, request.preferences) if shape else None
+            transport = available_transport(shape, request, snapshot) if shape else None
             capacity = transport_capacity(snapshot, transport) if transport else None
             if (not proto or not capacity or min(rates) <= EPSILON or sum(rates) > capacity + EPSILON
                     or sum(rates) > snapshot.get("max_port_per_60", 0) + EPSILON
@@ -415,7 +418,7 @@ def build_network(request: PlanningRequest, plan: ProductionPlan, entities: list
             materials = "、".join(material for _, material in slots[entity.id])
             diagnostics.extend(errors or [f"设备 {entity.id} 的 {materials} 没有足够的独立端口，需要分合流或调整外供"])
     network = Network(variants | extra, links, list(dict.fromkeys(diagnostics)), reflections)
-    if (shared or request.preferences.get("buffer_io")) and not diagnostics:
+    if (shared or request.buffer_io) and not diagnostics:
         from .junctions import expand
 
         expand(network, request, snapshot)

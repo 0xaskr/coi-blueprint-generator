@@ -5,31 +5,16 @@ from copy import deepcopy
 from types import SimpleNamespace
 
 from coi_blueprint.blueprint import Blueprint
-from coi_blueprint.buffers import attach
-from coi_blueprint.junctions import expand
-from coi_blueprint.native import Network
-from tests.test_junctions import request_with_junctions
 from coi_blueprint.blueprint_code import BlueprintCodeError, encode_blueprint
-from coi_blueprint.layout import generate_from_dict
+from coi_blueprint.buffers import attach, boundary_diagnostic
+from coi_blueprint.junctions import expand
+from coi_blueprint.layout import generate_from_dict, generate_request
+from coi_blueprint.library import LibraryBlueprint
+from coi_blueprint.native import Network, layout_production
 from coi_blueprint.production import PlanningRequest
-from tests.test_native_layout import native_request
-
-
-def buffered_request():
-    request = native_request()
-    request.pop("rectangle")
-    request["layout_iterations"] = 3000
-    snapshot = request["rules"]["prototype_snapshot"]
-    snapshot["products"] = {k: {"type": "FluidProductProto", "is_recyclable": False} for k in ("B", "C", "Water")}
-    rotations = []
-    for d, (dx, dy) in enumerate(((1, 0), (0, 1), (-1, 0), (0, -1))):
-        ports = [{"name": name, "dir": role, "shape": "IoPortShape_Pipe", "x": sign*dx, "y": sign*dy,
-                  "z": 0, "dx": sign*dx, "dy": sign*dy, "transport_only": False}
-                 for name, role, sign in (("A", "Input", -1), ("X", "Output", 1))]
-        rotations.append(dict(rot=d, l=-1, r=1, b=-1, t=1, ports=ports,
-                              cells=[[x, y] for x in range(-1, 2) for y in range(-1, 2)]))
-    snapshot["storages"] = {"tank": {"products": ["B", "C", "Water"], "rotations": rotations}}
-    return request
+from tests.test_junctions import request_with_junctions
+from tests.test_native_layout import buffered_request
+from tools.compare_layouts import comparison_request
 
 
 def boundary(bp):
@@ -62,6 +47,35 @@ def collect(rates, side="inputs", locked=(), balance=False):
 
 
 class SharedStorageTests(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("COI_LOCAL_INTEGRATION") == "1", "需要本机原版仓储快照")
+    def test_all_storable_products_in_both_directions_at_every_tier(self):
+        request = PlanningRequest.from_dict({"game_data": True, "targets": {}})
+        snapshot = request.prototype_snapshot
+        stores = snapshot["storages"]
+        for family, kind in (("StorageUnit", "CountableProductProto"), ("StorageLoose", "LooseProductProto"),
+                             ("StorageFluid", "FluidProductProto")):
+            for suffix in ("", "T2", "T3", "T4"):
+                model = family + suffix
+                # 隔离当前仓型，否则小流量总会选占地最小的仓库。
+                request.locked_prototypes = stores.keys() - {model}
+                self.assertTrue(stores[model]["products"])
+                for material in stores[model]["products"]:
+                    self.assertEqual(snapshot["products"][material]["type"], kind)
+                    for side in ("inputs", "outputs"):
+                        with self.subTest(model=model, material=material, side=side):
+                            links, extra, issues = [], {}, []
+                            attach(request, snapshot, {("m", side, material): 1}, {"m": [(side, material)]},
+                                   defaultdict(set), links, extra, issues, True)
+                            self.assertFalse(issues)
+                            (key, poses), = extra.items()
+                            link, = links
+                            self.assertEqual((link.source, link.target),
+                                             (key, "m") if side == "inputs" else ("m", key))
+                            self.assertEqual(poses[0].prototype, model)
+                            self.assertEqual(poses[0].metadata["stored_product"], material)
+                            self.assertEqual(poses[0].metadata["buffer_side"], side)
+                            self.assertTrue(poses[0].ports[0].id.startswith("in:" if side == "inputs" else "out:"))
+
     def test_multiple_machines_share_a_single_store_in_both_directions(self):
         for side in ("inputs", "outputs"):
             net, stores = collect([10]*6, side)
@@ -108,6 +122,75 @@ class SharedStorageTests(unittest.TestCase):
 
 
 class BufferTests(unittest.TestCase):
+    def test_legacy_opt_out_cannot_remove_any_storage_class_from_the_export(self):
+        data = buffered_request()
+        data.update(external_supply={"Water": 80}, layout_iterations=300,
+                    preferences={"buffer_io": False}, buffer_io=False)
+        rules = data["rules"]
+        snapshot = rules["prototype_snapshot"]
+        rotations = snapshot["storages"].pop("tank")["rotations"]
+        expected = {"Water": "StorageFluid", "B": "StorageUnit", "C": "StorageLoose"}
+        for product, port, shape, kind in (("Water", "W", "Pipe", "Fluid"),
+                                           ("B", "N", "FlatConveyor", "Countable"),
+                                           ("C", "S", "LooseMaterialConveyor", "Loose")):
+            rules["product_shapes"][product] = shape
+            snapshot["products"][product]["type"] = kind + "ProductProto"
+            snapshot["transports"][shape + "T3"] = 450
+            ports = snapshot["machines"]["sink"]["rotations"][0]["ports"]
+            next(p for p in ports if p["name"] == port)["shape"] = shape
+            views = deepcopy(rotations)
+            for view in views:
+                for p in view["ports"]:
+                    p["shape"] = shape
+            snapshot["storages"][expected[product]] = dict(products=[product], rotations=views)
+
+        result = generate_from_dict(data)
+        self.assertTrue(result["blueprint_code"], result["blueprint_code_diagnostics"])
+        self.assertIn("buffer_io=false", str(result["plan"]["diagnostics"]))
+        records = LibraryBlueprint(result["blueprint_code"]).records
+        self.assertCountEqual([(r.product, r.prototype) for r in records if r.product], expected.items())
+        bp = Blueprint.from_dict(result["blueprint"])
+        self.assertCountEqual([(p.material, e.prototype) for e, p in boundary(bp)], expected.items())
+        self.assertEqual(result["footprint"]["machine_area"], 3*4 + 3*3*3)
+        self.assertGreaterEqual(result["footprint"]["area"], result["footprint"]["machine_area"])
+        for e, _ in boundary(bp):
+            self.assertTrue(0 <= e.x <= bp.width-e.width and 0 <= e.y <= bp.length-e.length)
+        request = PlanningRequest.from_dict(data)
+        request.preferences["buffer_io"] = False
+        self.assertTrue(request.buffer_io)
+        section = generate_request(comparison_request(data))
+        self.assertEqual(section["footprint"]["area"], 3*4)
+        with self.assertRaises(BlueprintCodeError):
+            encode_blueprint(Blueprint.from_dict(section["blueprint"]), request)
+        bp.width -= 1
+        with self.assertRaisesRegex(BlueprintCodeError, "包围盒"):
+            encode_blueprint(bp, request)
+
+    def test_only_the_crossing_fraction_of_an_intermediate_is_buffered(self):
+        data = buffered_request()
+        data.update(targets={"B": 1, "Water": 20}, external_supply={"Water": 10}, layout_iterations=300)
+        snapshot = data["rules"]["prototype_snapshot"]
+        snapshot["mini_zips"] = request_with_junctions()["rules"]["prototype_snapshot"]["mini_zips"]
+        result = generate_from_dict(data)
+        self.assertTrue(result["blueprint_code"], result["blueprint_code_diagnostics"])
+        self.assertEqual(result["plan"]["internal_flow"]["Water"], 80)
+        bp = Blueprint.from_dict(result["blueprint"])
+        stores = [e.metadata for e, p in boundary(bp) if p.material == "Water"]
+        self.assertCountEqual([(m["buffer_side"], round(m["buffer_rate"], 6)) for m in stores],
+                              [("inputs", 10), ("outputs", 20)])
+        request = PlanningRequest.from_dict(data)
+        plan = layout_production(request, shared=bp.metadata.get("shared_ports", False))
+        self.assertIsNone(boundary_diagnostic(bp, request, plan))
+        plan.net_outputs["Water"] += 1
+        self.assertIn("Water", boundary_diagnostic(bp, request, plan))
+
+    def test_missing_storage_snapshot_fails_closed(self):
+        data = buffered_request()
+        del data["rules"]["prototype_snapshot"]["storages"]
+        result = generate_from_dict(data)
+        self.assertFalse(result["blueprint_code"])
+        self.assertIn("缓冲仓", str(result["blueprint_code_diagnostics"]))
+
     def test_only_actual_boundary_flows_get_stores_and_count_in_xy(self):
         data = buffered_request()
         # Water 由内部产生，只有 B 和副产物 C 要出厂。
@@ -126,7 +209,8 @@ class BufferTests(unittest.TestCase):
         self.assertEqual((max(x for x, y in cells)+1, max(y for x, y in cells)+1), (bp.width, bp.length))
         self.assertEqual(bp.width * bp.length, result["footprint"]["area"])
         request = PlanningRequest.from_dict(data)
-        for key, value in (("stored_product", "Water"), ("buffer_side", "inputs"), ("buffer_rate", 1000)):
+        for key, value in (("stored_product", "Water"), ("buffer_side", "inputs"), ("buffer_rate", 1000),
+                           ("external_ports", 1.0)):
             bad = deepcopy(bp)
             boundary(bad)[0][0].metadata[key] = value
             with self.subTest(key=key), self.assertRaises(BlueprintCodeError):
@@ -153,11 +237,33 @@ class BufferTests(unittest.TestCase):
         self.assertIn("C 没有可用", str(result["blueprint_code_diagnostics"]))
 
     @unittest.skipUnless(os.environ.get("COI_LOCAL_INTEGRATION") == "1", "需要本机构建和仓库快照")
+    def test_ore_selection_reaches_furnace_and_slag_storage(self):
+        from coi_blueprint.game_data import load_rule_package
+
+        nodes = {n["id"]: n for n in load_rule_package().prototype_snapshot["research"]}
+        tech = ["ResearchTradeDock", "ResearchVehicleAndMining", "ResearchTransportsLifts",
+                "ResearchTransportsBalancing", "ResearchConveyorBelts"]
+        for node in tech:
+            tech.extend(parent for parent in nodes[node]["parents"] if parent not in tech)
+        result = generate_from_dict({
+            "game_data": True, "progress": {"completed_tech": tech}, "layout_iterations": 3000,
+            "targets": {"Product_MechanicalParts": 12},
+            "external_supply": {"Product_IronOre": 30, "Product_Coal": 12},
+        })
+        self.assertEqual(result["plan"]["external_inputs"], {"Product_IronOre": 18.75, "Product_Coal": 7.5})
+        self.assertTrue(result["blueprint_code"], result["blueprint_code_diagnostics"])
+        records = LibraryBlueprint(result["blueprint_code"]).records
+        self.assertEqual([r.recipes for r in records if r.prototype == "SmeltingFurnaceT1"],
+                         [("IronSmeltingT1Coal",)])
+        self.assertCountEqual([r.product for r in records if r.product],
+                              ["Product_IronOre", "Product_Coal", "Product_Slag", "Product_MechanicalParts"])
+
+    @unittest.skipUnless(os.environ.get("COI_LOCAL_INTEGRATION") == "1", "需要本机构建和仓库快照")
     def test_steel_internal_molten_and_local_exhaust(self):
         from tools.compare_layouts import ALL_CASES, request_for
 
         data = request_for(ALL_CASES["542.15"], 3000)
-        del data["preferences"]["buffer_io"]
+        self.assertFalse(data["preferences"]["buffer_io"])
         result = generate_from_dict(data)
         self.assertTrue(result["blueprint_code"], result["blueprint_code_diagnostics"])
         bp = Blueprint.from_dict(result["blueprint"])

@@ -10,9 +10,10 @@ import unittest
 from coi_blueprint.blueprint import Blueprint
 from coi_blueprint.blueprint_code import BlueprintCodeError, encode_blueprint
 from coi_blueprint.geometry import GeometryValidator
-from coi_blueprint.layout import generate_from_dict
+from coi_blueprint.layout import generate_from_dict, generate_request
 from coi_blueprint.production import PlanningRequest
 from tests.test_native_layout import LibraryReader, native_request
+from tools.compare_layouts import comparison_request
 
 
 def _fixture():
@@ -168,8 +169,8 @@ class ElevatedCodeTests(unittest.TestCase):
         data = {"game_data": True, "targets": {"Product_Hydrogen": 1},
                 "preferences": {"buffer_io": False},
                 "locked_recipes": {"Product_Hydrogen": "WaterElectrolysis@ElectrolyzerT2"}}
-        request = PlanningRequest.from_dict(data)
-        bp = Blueprint.from_dict(generate_from_dict(data)["blueprint"])
+        request = comparison_request(data)
+        bp = Blueprint.from_dict(generate_request(request)["blueprint"])
         _raise_pipe(bp, height=0)
         ground = encode_blueprint(bp, request).code
         ground_tiles = [{"x": x, "y": bp.length-1-y} for x, y, z in bp.connections[0].path[1:-1]]

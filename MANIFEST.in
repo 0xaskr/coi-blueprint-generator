@@ -5,7 +5,10 @@ include examples/minimal_request.json examples/minimal_blueprint.json
 include tools/build_dense.py tools/dense_tree.cpp tools/flow_search.hpp tools/trunk_search.hpp tools/build_windows.py
 include tools/compare_layouts.py tools/complex_layouts.json tools/layout_baseline*.json
 include tools/fetch_official_blueprints.py tools/official_benchmark.py tools/official_089.json tools/official_088.json tools/official_report.py tools/official_report.html
-include AGENTS.md docs/*.md
+include AGENTS.md ARCHITECTURE.md CONTRIBUTING.md CLAUDE.md GEMINI.md
+recursive-include docs *.md .gitkeep
+recursive-include .agents/skills *.md
+recursive-include .github *.md
 recursive-include tests *.py
 include tools/check_docs.py tools/fetch_coi_data.py tools/fetch_coi_icons.py
 include tools/run_coi_sdk.sh tools/coi_sdk/*.cs tools/coi_sdk/*.csproj

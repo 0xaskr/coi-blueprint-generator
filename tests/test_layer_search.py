@@ -152,12 +152,11 @@ class LayerSearchTests(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("COI_LOCAL_INTEGRATION") == "1", "需要原版快照")
     def test_repeated_branches_against_player_cases(self):
-        from coi_blueprint.layout import generate_from_dict
-        from tools.compare_layouts import ALL_CASES, balance_errors, request_for
+        from tools.compare_layouts import ALL_CASES, balance_errors, evaluate
         for key, limit in (("542.15", 732), ("542.16", 732), ("425.1", 1164)):
             with self.subTest(key=key):
                 case = ALL_CASES[key]
-                result = generate_from_dict(request_for(case, 3000))
+                result = evaluate(key, 3000)
                 self.assertTrue(result["report"]["valid"], result["report"])
                 self.assertTrue(result["blueprint_code"], result["blueprint_code_diagnostics"])
                 self.assertEqual(balance_errors(case, result["plan"]), [])

@@ -6,6 +6,7 @@ from collections import defaultdict
 from dataclasses import dataclass, replace
 from functools import lru_cache
 
+from .blueprint_code import ConcreteSurface
 from .elevation import max_level
 from .library import LibraryBlueprint
 
@@ -183,6 +184,20 @@ class Layout:
                     entities=len(self.parts), connections=len(self.peers)//2,
                     transport_tiles=self.length, occupied=len(self.occupied), outside_ports=len(self.outside()))
 
+    def for_paving(self):
+        # 旧蓝图能有负坐标，库 7 的地表原点却会按 UInt16 读回。必要时整厂同移。
+        dx, dy = (-v if not 0 <= v <= 65535 else 0 for v in self.bounds[:2])
+        if not (dx or dy):
+            return self
+
+        def move(point):
+            return (point[0] + dx, point[1] + dy, *point[2:]) if point else ()
+
+        return Layout(self.factory, [
+            replace(r, transform=move(r.transform), pivots=tuple(map(move, r.pivots)),
+                    pillars=tuple(map(move, r.pillars))) for r in self.records
+        ])
+
     def compatible(self, other):
         if self.peers != other.peers or len(self.parts) != len(other.parts):
             raise ValueError("物理端口连接发生变化")
@@ -201,21 +216,26 @@ def repack(code, snapshot):
         raise ValueError("本地原型快照早于蓝图写入版本")
     factory = Factory(snapshot)
     start = Layout(factory, original.records)
+    if original.surface and original.surface != ConcreteSurface.cover(*start.bounds[:2], *start.size):
+        raise ValueError("原有混凝土范围与厂区不匹配，保留自定义地表，未执行压缩")
     outside = start.outside()
-    best = compact(start, deep=True, accept=lambda option: outside <= option.outside())
-    encoded = original.write(best.records) if best is not start else code.strip()
-    # 独立读回最终字节。按新的字段边界写回旧几何应逐字节还原输入。
+    best = compact(start, deep=True, accept=lambda option: outside <= option.outside()).for_paving()
+    surface = ConcreteSurface.cover(*best.bounds[:2], *best.size)
+    encoded = (code.strip() if best is start and original.surface == surface
+               else original.write(best.records, surface=surface))
+    # 独立读回最终字节。按新的字段边界写回旧几何和地表应逐字节还原输入。
     decoded = LibraryBlueprint(encoded)
     end = Layout(factory, decoded.records)
     start.compatible(end)
-    if not outside <= end.outside() or end.score != best.score:
-        raise ValueError("写回后包围盒或厂界端口发生变化")
-    if LibraryBlueprint(decoded.write(original.records)).data != original.data:
+    if not outside <= end.outside() or end.score != best.score or decoded.surface != surface:
+        raise ValueError("写回后包围盒、厂界端口或混凝土范围发生变化")
+    if LibraryBlueprint(decoded.write(original.records, surface=original.surface)).data != original.data:
         raise ValueError("原配置未通过逆向写回复核")
     return {
         "name": original.name, "source_version": original.version, "source_save": original.save,
         "game_version": snapshot["game_version"], "build": snapshot["steam_build"],
         "before": start.summary(), "after": end.summary(), "blueprint_code": encoded,
+        "surface": surface.to_dict(),
         "moved": sum(a.transform != b.transform for a, b in zip(original.records, decoded.records)),
         "changed_routes": sum(a.pivots != b.pivots for a, b in zip(original.records, decoded.records)),
         "routes": sum(bool(r.pivots) for r in original.records),

@@ -5,7 +5,7 @@ import { lineLevels, projectRoute, type PlotPoint as Point2 } from './elevation'
 import { controls, Viewport } from './graph/Viewport'
 import {
   fmt, isDirect, isMiniZip, machine, machineIcon, materialName, percent, productIcon, recipeInfo,
-  type Blueprint, type Entity, type Footprint, type Plan, type Report, type Run,
+  type Blueprint, type Entity, type Footprint, type Plan, type Report, type Run, type Surface,
 } from './model'
 
 type Port = NonNullable<Entity['ports']>[number]
@@ -49,6 +49,7 @@ type VisualWire = {
 type PlotData = {
   blueprint: Blueprint
   footprint?: Footprint | null
+  surface?: Surface
   plan: Plan
   report: Report
   selected?: Entity
@@ -205,6 +206,13 @@ function plotFrame(blueprint: Blueprint, footprint: Footprint | null | undefined
   return { wide, bounds, plotWidth, plotHeight }
 }
 
+function boundaryPorts(ports: VisualPort[], material: string, input: boolean) {
+  const matches = ports.filter(port => port.material === material && port.input === input)
+  // 同一种物料可以同时外购、自产和外销。厂界卡片和虚线只定位到对应方向的仓外口。
+  const stores = matches.filter(port => !port.connected && port.entity.metadata?.stored_product === material)
+  return stores.length ? stores : matches
+}
+
 function makeTerminals(
   rates: Record<string, number>,
   input: boolean,
@@ -220,7 +228,7 @@ function makeTerminals(
   let next = middle - span / 2
   return entries
     .map(([material, flow]) => {
-      const matches = ports.filter(port => port.material === material && port.input === input)
+      const matches = boundaryPorts(ports, material, input)
       const anchor = matches.length ? matches.reduce((total, port) => total + port[axis], 0) / matches.length : middle
       return { material, flow, anchor }
     })
@@ -286,7 +294,7 @@ function terminalWires(
   wide: boolean,
   blocked: Set<string>,
 ): VisualWire[] {
-  const matches = ports.filter(port => port.material === terminal.material && port.input === terminal.input)
+  const matches = boundaryPorts(ports, terminal.material, terminal.input)
   const byEntity = new Map<string, VisualPort[]>()
   for (const port of matches) byEntity.set(port.entity.id, [...(byEntity.get(port.entity.id) ?? []), port])
   let remaining = terminal.flow
@@ -407,7 +415,7 @@ function JunctionMark({ ports, accent }: { ports: VisualPort[]; accent: string }
   </g>
 }
 
-function PlotView({ data: { blueprint, footprint, plan, report, selected, pick, layer } }: NodeProps<Plot>) {
+function PlotView({ data: { blueprint, footprint, surface, plan, report, selected, pick, layer } }: NodeProps<Plot>) {
   const { entities } = blueprint
   const ports = collectPorts(blueprint)
   const loads = machineLoads(blueprint, plan)
@@ -454,14 +462,19 @@ function PlotView({ data: { blueprint, footprint, plan, report, selected, pick, 
         <path d="M0,0 L.8,.4 L0,.8 Z" fill={color(material)}/>
       </marker>)}
     </defs>
+    {surface && <g className="blueprint-surface" transform={`translate(${surface.x} ${blueprint.length - surface.y - surface.length})`}>
+      <title>混凝土表面 {surface.width} × {surface.length} · {fmt(surface.area)} 格</title>
+      <rect width={surface.width} height={surface.length} fill="#52616e" stroke="#91a0ab" strokeWidth=".055"/>
+      <rect width={surface.width} height={surface.length} fill="url(#blueprint-grid)"/>
+    </g>}
     {footprint ? <g className="blueprint-footprint" transform={`translate(${footprint.x} ${footprint.y})`}>
       <rect width={footprint.width} height={footprint.length} fill="#142430" />
       <rect width={footprint.width} height={footprint.length} fill="url(#blueprint-grid)" />
       <rect x="-.22" y="-.22" width={footprint.width + .44} height={footprint.length + .44}
         fill="none" stroke="#5edac8" strokeWidth=".07" strokeDasharray=".34 .22" />
-      <path d={`M0 -1.2 v.6 M0 -.9 h${footprint.width} m0 -.3 v.6 M-1.2 0 h.6 M-.9 0 v${footprint.length} m-.3 0 h.6`}
+      <path d={`M0 -1.6 v.6 M0 -1.3 h${footprint.width} m0 -.3 v.6 M-1.2 0 h.6 M-.9 0 v${footprint.length} m-.3 0 h.6`}
         fill="none" stroke="#69c8bb" strokeWidth=".045" />
-      <text x={footprint.width / 2} y="-1.22" textAnchor="middle" fontSize=".72" fill="#83e2d5">X · {footprint.width}</text>
+      <text x={footprint.width / 2} y="-1.62" textAnchor="middle" fontSize=".72" fill="#83e2d5">X · {footprint.width}</text>
       <text transform={`translate(-1.17 ${footprint.length / 2}) rotate(-90)`} textAnchor="middle" fontSize=".72" fill="#83e2d5">Y · {footprint.length}</text>
     </g> : null}
 
@@ -665,12 +678,12 @@ function Inspector({ blueprint, plan, selected, pick }: {
   </aside>
 }
 
-export function Layout({ blueprint, footprint, report, plan }: Omit<PlotData, 'selected' | 'pick'>) {
+export function Layout({ blueprint, footprint, surface, report, plan }: Omit<PlotData, 'selected' | 'pick'>) {
   const { plotWidth, plotHeight } = plotFrame(blueprint, footprint, plan)
   const [nodes, setNodes, onNodesChange] = useNodesState<Plot>([{
     id: 'plot', position: { x: 0, y: 0 }, type: 'plot',
     width: plotWidth * 32, height: plotHeight * 32,
-    data: { blueprint, footprint, plan, report, pick },
+    data: { blueprint, footprint, surface, plan, report, pick },
   }])
   const { selected, layer } = nodes[0].data
   const { height, levels } = lineLevels(blueprint)
@@ -695,8 +708,11 @@ export function Layout({ blueprint, footprint, report, plan }: Omit<PlotData, 's
       {footprint && <dl>
         <div><dt>XY 包围盒</dt><dd>{footprint.width} × {footprint.length}</dd></div>
         <div><dt>占地面积</dt><dd>{fmt(footprint.area)} <small>格</small></dd></div>
+        {surface && <div title={`普通混凝土共 ${fmt(surface.area)} 格，沿游戏 X、Y 正方向各多铺一格`}>
+          <dt>混凝土表面</dt><dd>{surface.width} × {surface.length}</dd>
+        </div>}
         {report.valid && footprint.area > 0 &&
-          <div title="生产设备与分合流器的占地面积 ÷ 包围盒面积"><dt>设备占比</dt><dd>{percent(footprint.machine_area / footprint.area)}</dd></div>}
+          <div title="生产设备、仓库、烟囱和物流设备占地之和 ÷ 包围盒面积"><dt>设备占比</dt><dd>{percent(footprint.machine_area / footprint.area)}</dd></div>}
         <div title="按端口格心间距计算，每条直连计 1 格"><dt>线路总长</dt><dd>{fmt(footprint.route_length)} <small>格</small></dd></div>
         {report.valid && <div title={`地面为 Z0，最高为 Z${height - 1}`}><dt>蓝图高度</dt><dd>{height} <small>层</small></dd></div>}
       </dl>}

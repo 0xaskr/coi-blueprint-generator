@@ -23,7 +23,7 @@ class TrunkTests(unittest.TestCase):
         snapshot["storages"] = {}
         snapshot["transport_geometry"] = {"PipeT1": dict(can_go_up_down=True, needs_pillars=True,
             max_pillar_height=6, max_pillar_support_radius=4, z_step_length=0)}
-        self.request = SimpleNamespace(preferences={"transport_tier": 1, "buffer_io": True},
+        self.request = SimpleNamespace(preferences={"transport_tier": 1}, buffer_io=True,
                                        product_shapes={"Water": "Pipe"}, locked_prototypes=(),
                                        prototype_snapshot=snapshot)
 
@@ -53,6 +53,8 @@ class TrunkTests(unittest.TestCase):
         self.assertTrue(self.boundary("Water", "inputs")[2])
         self.request.prototype_snapshot["storages"]["locked"] = {"products": ["Product_SteamLP"]}
         self.request.locked_prototypes = {"locked"}
+        self.assertTrue(self.boundary("Product_SteamLP", "outputs")[2])
+        del self.request.prototype_snapshot["storages"]
         self.assertTrue(self.boundary("Product_SteamLP", "outputs")[2])
 
     def graph(self):

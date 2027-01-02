@@ -3,6 +3,7 @@
 @import "@xyflow/react/dist/style.css";
 @import "./theme.css";
 @import "./nodes.css";
+@import "./research.css";
 
 @utility texture-embossed {
   background-image: linear-gradient(135deg, rgba(255,255,255,.04) 0%, transparent 50%, rgba(0,0,0,.04) 100%);
@@ -74,6 +75,24 @@ input::file-selector-button { background: var(--color-border); border-radius: 4p
 .goal-rate { border-top: 1px solid #304452; background: #192530; color: #9eb2c2; }
 .output-goal[data-goal-fulfilled] .goal-rate { color: #75ddbf; }
 .goal-rate span:first-child { color: #a3b5c6; }
+.recipe-picker { display: grid; height: 100%; grid-template-rows: auto minmax(0, 1fr); gap: 12px; text-align: left; }
+.recipe-columns { display: grid; grid-template-columns: 29% minmax(0, 1fr); min-height: 0; gap: 14px; }
+.recipe-products, .recipe-cards { overflow: auto; padding: 3px 6px 3px 3px; }
+.recipe-products { border-right: 1px solid #344454; }
+.recipe-products button {
+  @apply flex w-full items-center gap-2 px-2 py-2 rounded-md hover:bg-gray-800;
+}
+.recipe-products button[aria-pressed="true"] { background: #1c4948; color: #92f4e1; }
+.recipe-cards { display: flex; flex-direction: column; gap: 12px; }
+.recipe-card { @apply grid gap-2 bg-gray-800 rounded-lg border border-gray-600 p-3 text-left hover:border-teal-400; }
+.recipe-card[aria-pressed="true"] { border-color: #65d9c3; background: #173436; }
+.recipe-card > span:first-child > :first-child { width: 40px; height: 36px; object-fit: contain; }
+.recipe-flow { @apply flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-gray-200; }
+.recipe-flow > span:first-child { color: #9cb0bf; }
+@media (max-width: 600px) {
+  .recipe-columns { grid-template-columns: minmax(0, 1fr); grid-template-rows: 26% minmax(0, 1fr); }
+  .recipe-products { border-right: 0; border-bottom: 1px solid #344454; }
+}
 .sidebar > div:last-child { background: #151d25; padding-inline: 20px; }
 .sidebar .primary { font-size: 15px; height: 42px; }
 .drawer-mask { display: none; }
@@ -124,7 +143,7 @@ input::file-selector-button { background: var(--color-border); border-radius: 4p
 .search-metrics span:first-child { color: #cbdce8; font-weight: 500; font-size: 14px; }
 @container (width < 960px) {
   .blueprint-caption { padding: 10px 18px; gap: 8px; }
-  .blueprint-caption dl { width: 100%; justify-content: space-between; }
+  .blueprint-caption dl { width: 100%; justify-content: space-between; flex-wrap: wrap; row-gap: 6px; }
   .blueprint-caption dl > div { padding-right: 0; }
   .blueprint-caption dl > div + div { padding-left: 18px; }
   .blueprint-caption dd { font-size: 19px; }
@@ -150,7 +169,9 @@ input::file-selector-button { background: var(--color-border); border-radius: 4p
 }
 .blueprint-layers button { @apply rounded whitespace-nowrap px-2.5 py-1.5 hover:bg-gray-700; }
 .blueprint-layers [aria-pressed="true"] { color: #ffda95; background: #473821; }
-@container (width < 410px) {
+@container (width < 530px) {
+  .blueprint-caption dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .blueprint-caption dl > div:nth-child(3n+1) { border-left: 0; padding-left: 0; }
   .blueprint-caption dl > div + div { padding-left: 6px; }
   .blueprint-caption dd { font-size: 14px; }
   .blueprint-caption dd small { font-size: 11px; }

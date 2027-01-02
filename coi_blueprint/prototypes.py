@@ -246,10 +246,20 @@ def validate_snapshot(snapshot: dict[str, Any], *sources: dict) -> None:
     for node in _array(snapshot.get("research"), "research"):
         _mapping(node, "research")
         _require(_name(node.get("id")) and node["id"] not in parents, "research.id")
+        if "grid" in node:
+            grid = _array(node["grid"], "research.grid")
+            _require(len(grid) == 2 and all(type(n) is int for n in grid), "research.grid")
+        if "name" in node:
+            _require(_name(node["name"]), "research.name")
+        if "obsolete" in node:
+            _require(type(node["obsolete"]) is bool, "research.obsolete")
         for key in ("initial", "any_parent"):
             _require(type(node.get(key)) is bool, f"research.{key}")
         for key in ("parents", "unlocks"):
             _names(node.get(key), f"research.{key}")
+        if "unlock_names" in node:
+            names = _mapping(node["unlock_names"], "research.unlock_names")
+            _require(all(k in node["unlocks"] and _name(v) for k, v in names.items()), "research.unlock_names")
         parents[node["id"]] = node["parents"]
     _require(all(p in parents for group in parents.values() for p in group), "research.parents")
     try:

@@ -124,7 +124,7 @@ def _layout_native(
         from .flow_search import improve
 
         budget = request.preferences.get("layout_iterations", 30_000)
-        buffered = request.preferences.get("buffer_io")
+        buffered = request.buffer_io
         failure = None
         if not (buffered and improve(blueprint, network, request, budget, options.auto_size)):
             failure = solve(blueprint, network, budget, access=external_spans(request),
@@ -196,6 +196,12 @@ def native_layout_diagnostic(request: PlanningRequest, blueprint: Blueprint) -> 
     issue = verify_network(blueprint, network)
     if issue:
         return issue
+    if request.buffer_io:
+        from .buffers import boundary_diagnostic
+
+        issue = boundary_diagnostic(blueprint, request, plan)
+        if issue:
+            return issue
     access = blueprint.metadata.get("pipe_access", [])
     if access:
         spans = external_spans(request)
@@ -281,7 +287,7 @@ def _best_layout(request):
     """共仓时先联合决定设备位置和分合流树。小网络同时保留固定连线布局参与比较。"""
     snapshot = request.prototype_snapshot
     budget = request.preferences.get("layout_iterations", 30_000)
-    if (not request.preferences.get("buffer_io") or budget < 3000 or not snapshot
+    if (not request.buffer_io or budget < 3000 or not snapshot
             or snapshot.get("library_version") != 7 or not snapshot.get("mini_zips")):
         return _standard_layout(request)
     shared = layout_production(request, shared=True)
@@ -320,12 +326,12 @@ def _standard_layout(request):
     network = build_network(request, shared, entities, snapshot, shared=True)
     if network.diagnostics or len(network.variants) == len(entities):
         return plan, layout_plan(request, plan)
-    if request.preferences.get("buffer_io") and shared.recipe_runs == plan.recipe_runs:
+    if request.buffer_io and shared.recipe_runs == plan.recipe_runs:
         fresh, _ = _build_entities(request, plan, options, template_ports=False)
         if network == build_network(request, plan, fresh, snapshot):
             return plan, layout_plan(request, plan)
     proposal = _layout_native(request, shared, options, snapshot, shared=True)
-    if (request.preferences.get("buffer_io") and proposal.metadata["layout_mode"] == "native_snapshot"
+    if (request.buffer_io and proposal.metadata["layout_mode"] == "native_snapshot"
             and shared.total_machine_count < plan.total_machine_count):
         return shared, proposal
     size = footprint(proposal)
@@ -393,6 +399,7 @@ def generate_request(request: PlanningRequest) -> dict[str, Any]:
                     result["blueprint_code_diagnostics"] = [str(exc)]
                 else:
                     result["blueprint_code"] = encoded.code
+                    result["surface"] = encoded.surface.to_dict()
                     result["blueprint_code_diagnostics"] = list(encoded.diagnostics)
             elif report_dict["valid"]:
                 result["blueprint_code_diagnostics"] = [

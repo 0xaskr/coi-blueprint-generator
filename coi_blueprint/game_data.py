@@ -143,7 +143,6 @@ class RulePackage:
     product_icon_keys: dict[str, str]
     machine_icon_keys: dict[str, str]
     external_materials: tuple[str, ...] = ()
-    tier_options: tuple[int, ...] = ()
     product_shapes: dict[str, str] | None = None
 
     prototype_snapshot: dict[str, Any] | None = None
@@ -404,7 +403,6 @@ def load_rule_package(path: str | os.PathLike[str] | None = None) -> RulePackage
         )
     if missing_footprints:
         diagnostics.append(f"数据提示：{missing_footprints} 台机器缺少 footprint，暂使用 1×1")
-    diagnostics.append("机器阶段依据升级链和导出编号，与科技进度独立")
 
     input_materials = {
         material for recipe in recipes for material in recipe.get("inputs", {})
@@ -415,7 +413,6 @@ def load_rule_package(path: str | os.PathLike[str] | None = None) -> RulePackage
     }
     recyclable_materials = {key for key, product in product_rules.items() if product.get("is_recyclable")}
     external_materials = tuple(sorted((input_materials - positive_outputs) | recyclable_materials))
-    tier_options = tuple(sorted(set(machine_tiers.values())))
 
     source["native_recipe_count"] = native_count
     if snapshot:
@@ -450,7 +447,6 @@ def load_rule_package(path: str | os.PathLike[str] | None = None) -> RulePackage
         machine_icon_keys=machine_icon_keys,
         product_shapes=product_shapes,
         external_materials=external_materials,
-        tier_options=tier_options,
     )
 
 

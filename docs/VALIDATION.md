@@ -11,7 +11,7 @@ git diff --cached --check
 python3 -m unittest discover -s tests -v
 ```
 
-第一项检查入口文件、仓库内 Markdown 相对链接和从首页的可达性。CI 在推送和拉取请求时执行同一脚本。脚本只处理普通行内链接，不校验网址、标题锚点或游戏行为。
+第一项检查入口文件、仓库内 Markdown 相对链接和从首页的可达性。CI 在推送和拉取请求时执行同一脚本。脚本检查普通行内链接、项目使用的标题锚点和技能索引，不访问外部网址或启动游戏。
 
 这组 Python 检查无需本机游戏、SDK 或第三方数据。合成用例应输出 6 台设备和 A/B 净产量 60/20 每分钟，生成的内部蓝图经独立校验通过。
 
@@ -24,6 +24,17 @@ python3 -m coi_blueprint.server
 
 打开[根路径](http://127.0.0.1:8765/)复核合成用例。HTTP 回归覆盖静态资源、文件访问范围、`/health`、`/catalog`、`/plan`、`/generate`、`/validate` 和 `/repack`，包括畸形输入和非轴向线路。
 
+### 科技树与本地进度
+
+```sh
+python3 -m unittest tests.test_progress tests.test_server tests.test_native_layout -v
+npm --prefix frontend test -- --workers=1 -g '科技|运输等级|预算|示例'
+```
+
+- 合成存档覆盖同局未来分支、切换世界、存档失效、文件临时占用后重试、研究记录不一致、截断、前置缺失和重复研究。HTTP 接口拒绝外站与存档参数。浏览器测试覆盖首次生成前同步、前置补齐、任选分支、撤销、断开重连、重置后迟到的结果和恢复示例。
+- 本机选测需含科技的原型快照。运行游戏和工作台，进入“科技树”，核对当前游戏日期与暂停状态，检查选中的存盘和模拟步差。检查默认选中“自动同步”，用“仅规划生产”核对请求中 `progress.completed_tech` 和 `preferences.transport_tier = "auto"`。首次在研项不应进入已完成清单。保持页面可见，在游戏内完成一项研究并保存，下一次刷新应使旧方案过期。单纯时钟变化应保留结果。
+- 仅核验过存档格式 345（0.8.8d b633）及 363（0.8.9 b640）。关闭游戏时应能手动点选或重置，自动模式应保留现有进度并等待重连。个人存档、世界名、文件列表、截图和请求明细都留在本机。证据与限制见[调研记录](P0.md)。
+
 ### 紧凑布局与独立校验
 
 ```sh
@@ -34,6 +45,7 @@ python3 -m unittest tests.test_game_data tests.test_production -v
 - 使用合成原型检查相向端口、单格转弯、旋转、端口竞争、线路交叉和外接首格阻塞。删除连接或篡改流量、运输原型、旋转或路径后，编码器应拒绝输出。
 - 固定设备和物料连接后，小型网络按面积枚举矩形，用位图回溯检查摆放和路径。检查搜索预算耗尽时能保留已有候选，不能把未搜索完的结果标为已证明。并联设备增加后应按配方功率重算严格预算。
 - 检查同名配方按机器区分、配方锁定、原版倍率后的产消量、动态产量排除、零功率和无快照回退。传入的规则与快照中的周期、数量或功率冲突时应报错。
+- 运行 `COI_LOCAL_INTEGRATION=1 python3 -m unittest tests.test_buffers.BufferTests.test_ore_selection_reaches_furnace_and_slag_storage -v`。手动复测时，在已解锁高炉、装配机 II 和运输升降机的前期进度下，目标机械零件 12/min，铁矿石和煤外供上限分别为 30、12。核对自动规划和“配方”中手动锁定铁水的铁矿石路线，均应使用铁矿石 18.75/min、煤 7.5/min，并有矿渣出口。铁矿石上限改为 10，应显示缺口 8.75/min。切换到铁废料路线应改用铁废料仓，解除锁定后恢复自动选择。
 
 ## 可选本地规则包集成
 
@@ -68,7 +80,7 @@ python3 -c 'import json, sys; json.dump(json.load(sys.stdin)["blueprint"], sys.s
 `report.valid: true` 和 `B` 开头的蓝图码。仅有社区包时仍可规划和预览，
 `blueprint_code` 应为空并提示缺少快照。
 
-历史对照可在请求中显式指定 `{"preferences": {"buffer_io": false}}`，下表保留旧生产区边界。
+工作台和 CLI 均忽略旧的 `preferences.buffer_io=false` 并给出诊断。下表仅供离线工序对照，使用 `tools.compare_layouts.comparison_request` 保留旧生产区边界。
 
 | 用例 | 设备及内部连接 | 物料账与 XY 包围盒 |
 | --- | --- | --- |
@@ -76,7 +88,7 @@ python3 -c 'import json, sys; json.dump(json.load(sys.stdin)["blueprint"], sys.s
 | 水泥 | 一台回转窑，无内部线路 | 净产水泥 3/min，14 × 4，共 56 格 |
 | 制氢 | 地下水泵与二级电解槽相邻直连 | 净产氢气 1/min、氧气 2/min，12 × 6，共 72 格。运行功率合计 4520 kW |
 
-验证 `footprint` 时，以设备格框（含仓库和烟囱）和内部线路的全部格子求最小轴对齐包围盒，不计外接虚线。
+验证 `footprint` 时，以设备格框（含仓库和烟囱）和内部线路的全部格子求最小轴对齐包围盒，不计外接虚线。工作台“缓冲仓”所示格数为各仓格框面积之和，已包含在整厂占地内。
 在满足目标和约束的方案中先比较 `X × Y`，同面积时依次比较 `abs(X - Y)` 和线路总长。
 `blueprint.metadata.search` 提供搜索方法、已用预算和可行候选数。输入的 `layout_iterations` 是每种连接方案的主搜索预算，另按十分之一安排对向拼接。拼接使用一次整图寻路或 64 个位图分支作为一个计量单位。界面显示 `total_iterations` 和 `total_feasible`，汇总实际搜索的所有连接方案。
 `area_proven` 仅证明给定生产网络和当前几何规则下的最小面积，不能据此推断配方组合、线路总长或全游戏最优。
@@ -84,7 +96,7 @@ python3 -c 'import json, sys; json.dump(json.load(sys.stdin)["blueprint"], sys.s
 - CLI 仍接受显式 `rectangle` 作为尺寸上限。水泥例传入 `"rectangle": [1, 1, 1]` 后应报告占格越界并阻止编码。CLI 在顶层几何报告无效时返回非零。
 - 制氢例改为目标 `Product_Gravel=1`，锁定 `Product_Gravel` 为 `RockCrushing@Crusher`，外供 `Product_Rock=1`。该配方的原型入口在 `z=2`，单层布局应提示超出当前几何支持范围，且不生成代码。
 - Windows 打开[本地 COI 工作台](http://127.0.0.1:8765/?data=coi)，检查面包例、中文目录、XY 包围盒、外接虚线和复制蓝图码。数据目录缺失时先显示加载错误，恢复配置后在同一模式重试。根路径始终可运行合成用例。
-- 科技面板分别选探索、仅初始和指定节点，检查请求中进度字段缺省、空数组和节点列表。搜索并取消必要前置时检查受影响后继。设备阶段上限独立过滤，显式零预算与零外供参与计算。
+- 分别选自动同步、手动点选和重置为初始科技，检查请求发送匹配进度、补齐前置的节点和空数组。取消必要前置时检查受影响后继。机器和原始配方都解锁后才能选择，科技回退时保留并标出失效的锁定项，可解除锁定。生成、规划和恢复示例均不发送 `max_machine_tier`。工作台应无机器阶段、运输等级与电力预算输入，零外供仍生效，计算次数按 300、3,000、30,000 三档传参。
 - 可选本地图标通过 `/icons/products/...` 和 `/icons/machines/...` 读取。未知文件和路径穿越返回 404，缺失图标回退到内置图形。
 
 ## 可选开发工具与离线读回
@@ -111,7 +123,18 @@ COI_SDK_INTEGRATION=1 python3 -m unittest tests.test_offline_roundtrip -v
 
 测试在临时目录保存输入与报告，通过原版 DLL 解析蓝图版本、设备、配方和运输轨迹。
 用读回的锚点、旋转、镜像和原型快照独立还原端口，核对线路起止方向、折点、逐格占用及运输原型对应的额定容量。
-最后从读回的设备格框和运输格重算包围盒。游戏内放置、通料和产量须另行实测。
+最后从读回的设备格框和运输格重算包围盒，核对 `surfaces` 的原型、方向、高度标记、起点、边长和每块位置。游戏内放置、通料和产量须另行实测。
+
+### 混凝土铺面
+
+运行 `python3 -m unittest tests.test_blueprint_code tests.test_repack -v` 覆盖控制模板、负坐标整图平移、旧字符串表、损坏地表和重复压缩。按上节配置本机 SDK 后，运行以下两项。第二项需要本地历史归档。
+
+```sh
+COI_SDK_INTEGRATION=1 python3 -m unittest tests.test_offline_roundtrip.OfflineRoundtripTests.test_concrete_edges_with_installed_blueprint_parser -v
+COI_SDK_INTEGRATION=1 COI_LAYOUT_ARCHIVE=local-data/benchmark/compact-v8/results python3 -m unittest tests.test_offline_roundtrip.OfflineRoundtripTests.test_archived_blueprints -v
+```
+
+第一项借用两座独立回转窑控制跨度。36 × 10 应生成 37 × 11 的普通混凝土。255 × 255 的生产范围应铺成不重叠的四块，511 × 259 应铺成六块。第二项重编码旧布局，只将新铺面还原为旧空地表字段，再逐字节比较完整库内容。实际交给原版读回的是带铺面版本。
 
 验证其他自建蓝图时，可传入用例名到蓝图码的 JSON 映射，并指定尚不存在的输出路径。
 
@@ -130,6 +153,8 @@ python3 -m unittest tests.test_prototypes tests.test_buffers tests.test_layer_se
 COI_LOCAL_INTEGRATION=1 python3 -m unittest tests.test_buffers tests.test_layer_search -v
 COI_SDK_INTEGRATION=1 python3 -m unittest tests.test_elevated_code tests.test_offline_roundtrip -v
 ```
+
+仓储用例同时覆盖单位仓、散装仓与流体仓。核对旧请求、缺仓、出码后物料、仓库未接通及裁掉仓库时的诊断。对同料既外供又外销的用例，厂内消耗 80/min，进仓只接外供的 10/min，出仓只接外销的 20/min。本机集成测试按快照遍历三类仓库的全部可储物料，逐级隔离其他仓型，分别核对进料、出料的物料和端口方向。
 
 受控的十字交叉案例不含生产配方名或分流器。在 5×5 内只允许有升降证据的管道跨带，压回地面后应报冲突。长管必须在支承半径内提供中间柱。实测用例核对 48、96 和 72 钢/min 的设备、投入、净输出和面积。SDK 另核对原版管道的三维主点、首尾方向、逐格占用及支柱。工作台切换地面和架高层，确认升降点和需要抬高外接的端口可辨识。
 
@@ -278,7 +303,7 @@ npm --prefix frontend test
 构建包含 TypeScript 检查。Linux 上浏览器测试还需要 Chromium 的系统库，Playwright 的 `install --with-deps chromium` 可一并安装，可能需要管理员权限。
 
 默认 Playwright 回归用合成或模拟目录，无需本机规则包。已有本地包时可运行
-`COI_LOCAL_INTEGRATION=1 npm --prefix frontend test`，追加真实规则目录、科技进度和从面包切换到多机水泥的检查。
+`COI_LOCAL_INTEGRATION=1 npm --prefix frontend test`，追加真实规则目录、科技进度和从面包切换到多机水泥的检查。集成测试模拟同步结果，不读取个人存档。
 确认切换后保留搜索预算、请求不带地块尺寸，结果可复制游戏蓝图码。
 
 Playwright 在 `127.0.0.1:8767` 启动独立的临时服务，验证默认 6 台设备和 3 条内部线路、物料追踪与平衡、预算切换、过期结果与冲突布局的导出限制、蓝图文件往返及手机视图。按需复查缩放、拖动和侧栏调整，网络节点位置变化不应改变地块坐标。

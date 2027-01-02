@@ -31,6 +31,7 @@ export function DataDialog({ result, close }: { result?: Result; close: () => vo
   const game = usingGameData()
   const isInputCode = game && /^B/.test(raw.trimStart())
   const isCode = !!packed || part === 'blueprint_code'
+  const surface = packed?.surface ?? result?.surface
   const [report, setReport] = useState<Report>()
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -120,18 +121,21 @@ export function DataDialog({ result, close }: { result?: Result; close: () => vo
       {usingGameData() && result?.blueprint_code_diagnostics?.map((line, i) =>
         <p key={i} className="text-amber-200 text-sm break-all">{localizeDiagnostic(line)}</p>)}
       {!result && game && !packed && <p className="text-sm text-gray-300">
-        粘贴库 7 单张蓝图码或选取 TXT 文件，保留设备和端口连接并压缩占地。暂不支持地表、贴花或文件夹。
+        粘贴库 7 单张蓝图码或选取 TXT 文件。压缩时保留设备和端口连接，按新尺寸铺混凝土。支持无地表或本工具的标准铺面，不支持自定义地表、贴花或文件夹。
       </p>}
       {packed && <div className="grid gap-1 text-sm" role="status">
         <strong className="break-all">{packed.name}</strong>
         <p className="text-green-300">
           {packed.before.width}×{packed.before.length} → {packed.after.width}×{packed.after.length}
           {' · '}{packed.after.area} 格 · {packed.before.area > packed.after.area
-            ? '节省 ' + (packed.before.area - packed.after.area) + ' 格' : '未找到更小的布局，保留原码'}
+            ? '节省 ' + (packed.before.area - packed.after.area) + ' 格' : '未找到更小的布局'}
         </p>
         <p>{packed.after.entities} 个实体 · {packed.warehouses} 座仓库 · {packed.after.connections} 条端口连接</p>
         <p className="text-amber-300">保留原图 {packed.source_version} 的创建信息。按 {packed.game_version} 核对几何，需在游戏内复验外接与产量。</p>
       </div>}
+      {isCode && surface && <p className="text-sm text-teal-200">
+        混凝土表面 {surface.width} × {surface.length} · {surface.area} 格
+      </p>}
       <textarea aria-label={isCode ? 'COI 游戏蓝图码' : !result && game ? '游戏蓝图码或内部 JSON' : 'JSON 数据'}
         readOnly={!!result || !!packed} value={text} spellCheck={false}
         onChange={e => edit(e.target.value)}

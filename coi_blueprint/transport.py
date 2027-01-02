@@ -50,3 +50,15 @@ def transport_capacity(snapshot: Mapping[str, Any], prototype: str) -> float | N
     except (TypeError, ValueError, OverflowError):
         return None
     return capacity if math.isfinite(capacity) and capacity > 0 else None
+
+
+def available_transport(shape, request, snapshot) -> str | None:
+    """自动档按形状分别选已解锁且有容量记录的最高档。显式档位仍由布局器严格核验。"""
+    if request.preferences.get("transport_tier") != "auto":
+        return transport_prototype(shape, request.preferences)
+    locked = request.locked_prototypes or ()
+    for tier in (4, 3, 2, 1):
+        proto = transport_prototype(shape, {"transport_tier": tier})
+        if proto and proto not in locked and transport_capacity(snapshot, proto):
+            return proto
+    return None

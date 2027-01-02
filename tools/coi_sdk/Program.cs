@@ -38,6 +38,7 @@ internal static partial class Program
         public int? CreatedInSaveVersion { get; set; }
         public int ItemCount { get; set; }
         public List<object> Prototypes { get; } = new();
+        public List<object> Surfaces { get; } = new();
         public List<string> Errors { get; } = new();
         public List<string> Warnings { get; } = new();
         public bool Ok => GameParse && VersionMatch == true && SummaryExtracted == true;
@@ -54,6 +55,7 @@ internal static partial class Program
             gameVersion = GameVersion,
             createdInSaveVersion = CreatedInSaveVersion,
             prototypes = Prototypes,
+            surfaces = Surfaces,
             Errors,
             Warnings
         };
@@ -92,13 +94,11 @@ internal static partial class Program
             gaps);
         if (options.ValidateInput is not null)
         {
-            var context = new ConfigSerializationContext(
-                db,
-                new TileSurfaceDecalsSlimIdManager(db),
-                new TileSurfacesSlimIdManager(db));
+            var surfaces = new TileSurfacesSlimIdManager(db);
+            var context = new ConfigSerializationContext(db, new TileSurfaceDecalsSlimIdManager(db), surfaces);
             if (options.Catalog)
                 return Catalog(context, versions, ReadSteamBuild(options.Manifest), options.ValidateInput, options.ValidateOutput!, options.IncludeSeries);
-            return ValidateGenerated(context, versions, options.ValidateInput, options.ValidateOutput!);
+            return ValidateGenerated(context, surfaces, versions, options.ValidateInput, options.ValidateOutput!);
         }
 
         var manifestBuild = ReadSteamBuild(options.Manifest);
@@ -122,6 +122,11 @@ internal static partial class Program
             return check.valid ? 0 : 1;
         }
 
+        var translationFile = Path.Combine(options.Install, "Translations", "zh_Hans.json");
+        var chinese = File.Exists(translationFile)
+            ? JsonSerializer.Deserialize<string[][]>(File.ReadAllText(translationFile))!
+                .Where(row => row.Length == 2).ToLookup(row => row[0], row => row[1], StringComparer.Ordinal)
+            : Array.Empty<string>().ToLookup(s => s);
         var document = new
         {
             schema = 1,
@@ -188,7 +193,7 @@ internal static partial class Program
                 }, StringComparer.Ordinal),
             research = db.All<ResearchNodeProto>()
                 .OrderBy(p => p.Id.Value, StringComparer.Ordinal)
-                .Select(p => ExportResearch(p, gaps))
+                .Select(p => ExportResearch(p, gaps, chinese))
                 .ToArray(),
             sources = new
             {
@@ -221,7 +226,7 @@ internal static partial class Program
                 transport_geometry = "TransportProto.CanGoUpDown, ZStepLength, NeedsPillars, NeedsPillarsAtGround, MaxPillarSupportRadius and TransportPillarProto.MAX_PILLAR_HEIGHT",
                 static_layouts = "Layout.GetOccupiedTilesRelative at origin. Horizontal runs [left,right,y,from,size], pose bounds indexed by 4*reflection+rotation. Port order is Layout.Ports.",
                 top_z_exclusive = "Maximum RelativeFrom + VerticalSizeRaw over nonempty tiles in Layout.GetOccupiedTilesRelative",
-                research = "ResearchNodeProto parents, initial flags, and IProtoUnlock.UnlockedProtos"
+                research = "ResearchNodeProto.GridPosition, Strings.Name.Id, Translations/zh_Hans.json, IsObsolete, parents, initial flags and IProtoUnlock.UnlockedProtos"
             },
             gaps = gaps.Distinct(StringComparer.Ordinal).ToArray()
         };
@@ -376,7 +381,7 @@ internal static partial class Program
         return result;
     }
 
-    private static object ExportResearch(ResearchNodeProto node, List<string> gaps)
+    private static object ExportResearch(ResearchNodeProto node, List<string> gaps, ILookup<string, string> chinese)
     {
         IEnumerable<string> unlocks;
         try
@@ -397,14 +402,20 @@ internal static partial class Program
         return new
         {
             id = node.Id.Value,
+            name = chinese[node.Strings.Name.Id].FirstOrDefault() ?? node.Strings.Name.TranslatedString,
+            grid = new[] { node.GridPosition.X, node.GridPosition.Y },
+            obsolete = node.IsObsolete,
             parents = node.Parents.Select(parent => parent.Id.Value).OrderBy(id => id, StringComparer.Ordinal).ToArray(),
             any_parent = node.AnyParentCanUnlock,
             initial = node.IsUnlockedFromStart,
+            unlock_names = unlocks.Where(id => chinese.Contains(id + "__name"))
+                .ToDictionary(id => id, id => chinese[id + "__name"].First(), StringComparer.Ordinal),
             unlocks = unlocks.ToArray()
         };
     }
 
-    private static int ValidateGenerated(ConfigSerializationContext context, LoadedVersions versions, string input, string output)
+    private static int ValidateGenerated(ConfigSerializationContext context, TileSurfacesSlimIdManager surfaces,
+        LoadedVersions versions, string input, string output)
     {
         using var document = JsonDocument.Parse(File.ReadAllText(input));
         if (document.RootElement.ValueKind != JsonValueKind.Object)
@@ -415,7 +426,7 @@ internal static partial class Program
         foreach (var pair in document.RootElement.EnumerateObject())
         {
             var code = pair.Value.ValueKind == JsonValueKind.String ? pair.Value.GetString() : null;
-            var result = ValidateBlueprint(context, versions, pair.Name, code);
+            var result = ValidateBlueprint(context, surfaces, versions, pair.Name, code);
             if (!result.Ok)
                 failures++;
             Console.WriteLine($"{result.Key} ok={result.Ok} GameParse={result.GameParse} VersionMatch={result.VersionMatch} SummaryExtracted={result.SummaryExtracted} Items={result.ItemCount} Errors={result.Errors.Count}");
@@ -427,7 +438,8 @@ internal static partial class Program
         return failures == 0 ? 0 : 1;
     }
 
-    private static ValidationResult ValidateBlueprint(ConfigSerializationContext context, LoadedVersions versions, string key, string? code)
+    private static ValidationResult ValidateBlueprint(ConfigSerializationContext context, TileSurfacesSlimIdManager surfaces,
+        LoadedVersions versions, string key, string? code)
     {
         var result = new ValidationResult(key);
         if (string.IsNullOrWhiteSpace(code))
@@ -475,6 +487,21 @@ internal static partial class Program
         result.Errors.AddRange(versions.Gaps);
 
         var versionErrorCount = result.Errors.Count;
+        foreach (var rect in blueprint.Surfaces)
+        {
+            var data = rect.SurfaceData;
+            if (!surfaces.TryResolve(data.SurfaceSlimId, out var proto))
+            {
+                result.Errors.Add($"地表原型未解析: {data.SurfaceSlimId.Value}");
+                continue;
+            }
+            result.Surfaces.Add(new
+            {
+                id = proto.Id.Value, x = rect.Position.X, y = rect.Position.Y,
+                width = rect.Width, length = rect.Height, ramp = data.IsRamp,
+                automatic = data.IsAutoPlaced, raw = data.RawValue
+            });
+        }
         var items = blueprint.Items;
         result.ItemCount = items.Length;
         for (var i = 0; i < items.Length; i++)

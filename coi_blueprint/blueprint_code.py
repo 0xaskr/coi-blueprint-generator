@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from .blueprint import Blueprint, Connection, Entity, Point
+from .compact import footprint
 from .geometry import GeometryValidator, ValidationReport
 from .layout import is_game_rule_package, native_layout_diagnostic
 from .production import PlanningRequest
@@ -26,9 +27,11 @@ class BlueprintCodeError(ValueError):
 class BlobWriter:
     """与 bpforge ``Writer`` 相同的无符号/有符号 varint 写入器。"""
 
-    def __init__(self) -> None:
+    def __init__(self, strings: tuple[str, ...] = ()) -> None:
         self.data_bytes = bytearray()
-        self._strings: dict[str, int] = {}
+        # 原版可为同名实体保留多个字符串索引，新增条目从原表的实际末尾继续。
+        self._strings = {s: i for i, s in enumerate(strings, 1)}
+        self._next_string = len(strings) + 1
 
     @property
     def a(self) -> bytearray:
@@ -62,7 +65,8 @@ class BlobWriter:
         if index is not None:
             self.u(index)
             return
-        index = len(self._strings) + 1
+        index = self._next_string
+        self._next_string += 1
         self._strings[value] = index
         self.u(index)
         self.raw(value.encode("utf-8"))
@@ -76,15 +80,69 @@ class BlobWriter:
             write_value(value)
 
 
-def _transform_blob(entity: Entity, *, y_origin: int | None) -> bytes:
+@dataclass(frozen=True)
+class ConcreteSurface:
+    """游戏坐标下的单层平面，原点是左下格。库 7 用一字节记录每块的边长。"""
+
+    x: int
+    y: int
+    width: int
+    length: int
+
+    PROTOTYPE = "DefaultConcrete_TerrainSurface"
+    BLOCK = 255
+    # 0.8.9 的平面原始值等于地表短 ID，尾部另写短 ID 到原型名的映射。
+    SLIM_ID = 4
+
+    def __post_init__(self):
+        if not (0 <= self.x <= 65535 and 0 <= self.y <= 65535):
+            raise BlueprintCodeError("混凝土表面起点超出库 7 坐标范围")
+        if not (0 < self.width <= 65535 and 0 < self.length <= 65535):
+            raise BlueprintCodeError("混凝土表面尺寸超出库 7 矩形范围")
+
+    @classmethod
+    def cover(cls, x: int, y: int, width: int, length: int) -> ConcreteSurface:
+        return cls(x, y, width + 1, length + 1)
+
+    def to_dict(self) -> dict[str, int | str]:
+        return dict(prototype=self.PROTOTYPE, x=self.x, y=self.y, width=self.width,
+                    length=self.length, area=self.width * self.length)
+
+    def write(self, writer: BlobWriter) -> None:
+        columns = range(0, self.width, self.BLOCK)
+        rows = range(0, self.length, self.BLOCK)
+        writer.u(self.width * self.length)
+        writer.u(len(columns) == 1)
+        writer.u(len(rows) == 1)
+        writer.u(self.x)
+        writer.u(self.y)
+        writer.u(1)
+        writer.u(self.SLIM_ID)
+        writer.u(len(rows) * len(columns))
+        for dy in rows:
+            for dx in columns:
+                writer.u(dx)
+                writer.u(dy)
+                # 宽、长是原始字节。128 至 255 格时不能用 varint。
+                writer.a.extend((min(self.BLOCK, self.width - dx), min(self.BLOCK, self.length - dy)))
+        writer.u(0)
+        writer.u(0)
+        writer.u(1)
+        writer.u(self.SLIM_ID)
+        # 原版地表映射先写空字符串。空说明的样本会复用说明索引。
+        writer.string("")
+        writer.string(self.PROTOTYPE)
+        writer.a.extend(bytes(4))
+
+
+def _transform_blob(entity: Entity, *, y_origin: int, native: bool) -> bytes:
     writer = BlobWriter()
-    if y_origin is not None:
+    if native:
         left, _right, _bottom, top = entity.metadata["native_bounds"]
-        writer.i(entity.x - left)
-        writer.i(y_origin - entity.y - top)
     else:
-        writer.i(entity.x)
-        writer.i(-entity.y)
+        left = top = 0
+    writer.i(entity.x - left)
+    writer.i(y_origin - entity.y - top)
     writer.i(entity.z)
     writer.i(entity.rotation)
     writer.u(int(entity.mirror))
@@ -178,6 +236,7 @@ class BlueprintCodeResult:
     diagnostics: tuple[str, ...]
     entity_count: int
     transport_count: int
+    surface: ConcreteSurface
 
 
 def encode_blueprint(
@@ -218,15 +277,12 @@ def encode_blueprint(
         if diagnostic:
             raise BlueprintCodeError(diagnostic)
         header_version = snapshot["game_version"]
-        # 运输占格使用非负坐标，设备和轨迹共用这个矩形内的 y 原点。
-        y_origin = blueprint.length - 1
         evidence = "设备占格、配方端口和运输容量来自同一原型快照，外接进出料仅作示意。实际放置和产量尚未验证"
     else:
         header_save = request.blueprint_save
         if header_save is None:
             raise BlueprintCodeError("缺少已核验的 blueprint_save，无法生成游戏蓝图码")
         header_version = request.game_version
-        y_origin = None
         evidence = "受控模板实验未使用原型快照，设备端口和运输容量未按原版核验"
     # 外部传入的报告不参与安全判定，始终校验当前蓝图对象。
     report = GeometryValidator().validate(blueprint, snapshot=snapshot)
@@ -238,6 +294,8 @@ def encode_blueprint(
         evidence,
     ]
 
+    # 地表位置由原版按无符号坐标读回。设备、轨迹和地表共用矩形内的 Y 原点。
+    y_origin = blueprint.length - 1
     writer = BlobWriter()
     writer.u(7)
     writer.u(header_save)
@@ -254,7 +312,7 @@ def encode_blueprint(
         bools: dict[str, bool] = {}
         strings: dict[str, str] = {"Prototype": entity.prototype}
         lists: dict[str, list[str]] = {}
-        blobs: dict[str, bytes] = {"Transform": _transform_blob(entity, y_origin=y_origin)}
+        blobs: dict[str, bytes] = {"Transform": _transform_blob(entity, y_origin=y_origin, native=snapshot is not None)}
         # JS's chained assignment `Input = Output = 2` inserts Output first.
         # Keep that order so payloads match bpforge samples byte-for-byte.
         ints["LogisticsOutputMode"] = 2
@@ -279,7 +337,7 @@ def encode_blueprint(
         if prototype is None:
             raise BlueprintCodeError(f"线路 {connection.id} 的物料 {material} 没有可用的 COI 运输原型")
         path, start_direction, target_direction = _transport_path(
-            connection, y_origin=y_origin or 0, native=snapshot is not None,
+            connection, y_origin=y_origin, native=snapshot is not None,
         )
         trajectory = BlobWriter()
         for value in start_direction + target_direction:
@@ -298,8 +356,11 @@ def encode_blueprint(
             blobs["Pillars"] = columns
         writer.map(blobs, writer.raw)
 
-    for _ in range(8):
-        writer.u(0)
+    box = footprint(blueprint)
+    assert box is not None  # 上面已经排除空布局。
+    bottom = blueprint.length - box["y"] - box["length"]
+    surface = ConcreteSurface.cover(box["x"], bottom, box["width"], box["length"])
+    surface.write(writer)
     payload = bytes(writer.data_bytes)
     # .NET GZipStream/浏览器 CompressionStream 使用的 gzip 头与 zlib
     # level 6 一致，mtime 保持为零，避免同一蓝图每次生成不同文本。
@@ -311,4 +372,5 @@ def encode_blueprint(
         diagnostics=tuple(diagnostics),
         entity_count=len(blueprint.entities) + len(transports),
         transport_count=len(transports),
+        surface=surface,
     )

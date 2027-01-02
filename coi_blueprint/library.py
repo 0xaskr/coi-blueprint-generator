@@ -1,4 +1,4 @@
-"""库 7 单图的受限读写。仅替换坐标字段，其余配置（包括字符串表）逐字节保留。"""
+"""库 7 单图的受限读写。只改几何与已知铺面，保留实体配置及原字符串索引。"""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import base64
 from dataclasses import dataclass
 import zlib
 
-from .blueprint_code import BlobWriter
+from .blueprint_code import BlobWriter, ConcreteSurface
 
 
 class Reader:
@@ -143,6 +143,38 @@ def _geometry(record):
         yield "Pillars", w.a
 
 
+def _read_surface(reader, strings):
+    start = reader.pos
+    if reader.data[start:] == bytes(8):
+        return None
+    # 只提取范围，再用原字符串表重建整个尾部。拒绝缺块、叠铺和未知附加字段。
+    area = reader.unsigned()
+    reader.unsigned()
+    reader.unsigned()
+    x, y = (reader.unsigned() for _ in range(2))
+    if reader.unsigned() != 1 or reader.unsigned() != ConcreteSurface.SLIM_ID:
+        raise ValueError("仅支持本生成器的普通混凝土表面")
+    count = reader.unsigned()
+    if not 0 < count <= (65535 // ConcreteSurface.BLOCK) ** 2:
+        raise ValueError("混凝土分块数量异常")
+    width = length = 0
+    for _ in range(count):
+        dx, dy = reader.unsigned(), reader.unsigned()
+        if reader.pos + 2 > len(reader.data):
+            raise ValueError("混凝土分块数据截断")
+        width = max(width, dx + reader.data[reader.pos])
+        length = max(length, dy + reader.data[reader.pos + 1])
+        reader.pos += 2
+    surface = ConcreteSurface(x, y, width, length)
+    if area != width * length:
+        raise ValueError("混凝土覆盖面积与矩形不一致")
+    check = BlobWriter(strings)
+    surface.write(check)
+    if check.a != reader.data[start:]:
+        raise ValueError("暂不移动带自定义地表、贴花、模组或附加数据的蓝图")
+    return surface
+
+
 class LibraryBlueprint:
     """不重写旧版创建标记，不将没有核实的旧配置伪装成当前版本。"""
 
@@ -169,11 +201,13 @@ class LibraryBlueprint:
         if not 0 < count <= 20000:
             raise ValueError("蓝图为空或实体过多")
         self.records = [_record(reader) for _ in range(count)]
-        if self.data[reader.pos:] != bytes(8):
-            raise ValueError("暂不移动带地表、贴花、模组或附加数据的蓝图")
+        self._tail = reader.pos
+        self._strings = tuple(reader.strings[1:])
+        self.surface = _read_surface(reader, self._strings)
 
-    def write(self, records):
-        writer = BlobWriter()
+    def write(self, records, *, surface=...):
+        """默认保留原地表。显式传 None 时还原无地表尾部。"""
+        writer = BlobWriter(self._strings)
         previous = 0
         for source, displaced in zip(self.records, records, strict=True):
             if displaced.pillars and "Pillars" not in source.offsets:
@@ -183,7 +217,13 @@ class LibraryBlueprint:
                 writer.a.extend(self.data[previous:start])
                 writer.raw(value)
                 previous = end
-        writer.a.extend(self.data[previous:])
+        writer.a.extend(self.data[previous:self._tail])
+        if surface is ...:
+            writer.a.extend(self.data[self._tail:])
+        elif surface is None:
+            writer.a.extend(bytes(8))
+        else:
+            surface.write(writer)
         compressor = zlib.compressobj(wbits=31)
         encoded = base64.b64encode(compressor.compress(writer.a) + compressor.flush()).decode("ascii")
         return f"B{len(encoded)}:{encoded}"

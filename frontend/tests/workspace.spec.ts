@@ -47,20 +47,14 @@ test('生产网络、地块和物料表使用同一份方案', async ({ page }) 
   await expect(row.getByRole('cell')).toHaveText(['100', '0', '40', '60'])
 })
 
-test('调整参数后暂停导出，严格预算和规划预算分别处理缺口', async ({ page }) => {
+test('调整科技后暂停导出，重新生成后显示耗电量并阻止冲突布局', async ({ page }) => {
   await openSynthetic(page)
   await page.getByRole('switch', { name: '解锁高级甲机' }).click()
   await expect(button(page, '导出数据')).toBeDisabled()
-  await page.getByLabel('电力上限').fill('45')
-  await button(page, '生成蓝图').click()
-  await expect(stats(page)).toContainText('规划不可行')
-  await expect(page.getByText('方案不可行', { exact: true })).toHaveCount(2)
-  await expect(button(page, '蓝图预览')).toBeDisabled()
-  await page.getByLabel('超出预算时').selectOption('planning')
   await button(page, '生成蓝图').click()
   await expect(stats(page)).toContainText('校验通过')
   await expect(stats(page)).toContainText('4 台')
-  await expect(page.getByRole('alert')).toContainText('电力 超出预算 5')
+  await expect(stats(page)).toContainText('电力 50 kW')
   await page.route('**/generate', async route => {
     const response = await route.fetch()
     const result: Result = await response.json()
@@ -122,7 +116,7 @@ const catalog: Catalog = {
   mode: 'community_export', rule_package: 'coi-offline-test',
   products: [{ id: 'raw', name: '原料' }, { id: 'part', name: '压片' }, { id: 'final', name: '成品' }],
   machines, recipes,
-  technology: { available: false, tier_options: [1, 2], description: '规则包没有真实科技解锁图' },
+  technology: { available: false, description: '规则包没有真实科技解锁图' },
   defaults: {
     targets: [{ id: 'part', rate: '6' }, { id: 'final', rate: '1' }],
     supply: [{ id: 'raw', rate: '10' }],
@@ -134,22 +128,47 @@ async function serveCatalog(page: Page, data = catalog) {
   await page.route('**/catalog?data=coi', route => route.fulfill({ json: data }))
 }
 
-async function checkMachineTier(page: Page) {
+test('手动选中间品配方，修改上限后保留锁定，能恢复自动', async ({ page }) => {
+  await serveCatalog(page, { ...catalog, defaults: {
+    targets: [{ id: 'final', rate: '1' }], supply: [{ id: 'raw', rate: '10' }],
+  } })
+  await page.goto('/?data=coi')
+  await expect(button(page, '仅规划生产')).toBeEnabled()
+  await page.getByLabel('原料外供上限').fill('3')
+  await button(page, '手动选择配方').click()
+  const dialog = page.getByRole('dialog', { name: '手动选择配方' })
+  const search = dialog.getByRole('searchbox')
+  await search.fill('试制机2')
+  await expect(dialog.locator('.recipe-card')).toHaveCount(1)
+  await search.fill('原料')
+  await expect(dialog.locator('.recipe-card')).toHaveCount(2)
+  await search.fill('压片')
+  await dialog.locator('.recipe-card').filter({ hasText: '试制机1' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByLabel('压片配方', { exact: true })).toHaveValue('slow')
+  expect((await planRequest(page)).locked_recipes).toEqual({ part: 'slow' })
+  await expect(page.getByText('缺 1 / 分钟')).toBeVisible()
+  await button(page, '上限调至 4').click()
+  const next = await planRequest(page)
+  expect(next).toMatchObject({ external_supply: { raw: 4 }, locked_recipes: { part: 'slow' } })
+  await button(page, '手动选择配方').click()
+  await button(page, '恢复自动').click()
+  expect((await planRequest(page)).locked_recipes).toEqual({})
+  await expect(page.getByLabel('压片配方', { exact: true })).toHaveValue('fast')
+})
+
+async function checkMachineProgress(page: Page) {
   const directory = page.waitForResponse('**/catalog?data=coi')
   const initial = page.waitForResponse('**/generate')
   await page.goto('/?data=coi')
   const data: Catalog = await (await directory).json()
-  await (await initial).finished()
-  await expect(page.getByLabel('机器阶段上限')).toBeVisible()
-  await expect(page.getByRole('heading', { name: '配方与科技' })).toBeVisible()
-  await page.getByLabel('机器阶段上限').selectOption('1')
-  const planned = page.waitForResponse('**/plan')
-  await button(page, '仅规划生产').click()
-  const response = await planned
-  expect(response.ok()).toBe(true)
-  expect(response.request().postDataJSON().max_machine_tier).toBe(1)
-  await expect(page.getByRole('alert')).toContainText('按机器阶段 1 过滤了')
-  return { data, progress: response.request().postDataJSON().progress }
+  expect((await initial).request().postDataJSON()).not.toHaveProperty('max_machine_tier')
+  await expect(button(page, '仅规划生产')).toBeEnabled({ timeout: 90_000 })
+  await expect(page.getByLabel('机器阶段上限')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: '配方', exact: true })).toBeVisible()
+  const request = await planRequest(page)
+  expect(request).not.toHaveProperty('max_machine_tier')
+  return { data, progress: request.progress }
 }
 
 test('COI 目录缺失时显示服务错误，只在同一模式重试成功后生成', async ({ page }) => {
@@ -175,21 +194,21 @@ test('COI 目录缺失时显示服务错误，只在同一模式重试成功后�
   await expect(page.getByRole('dialog')).toContainText('COI 社区规则包 · coi-offline-test')
 })
 
-test('显式的零电力上限传递给本地规划器', async ({ page }) => {
+test('工作台移除电力上限和超支策略，规划请求不携带预算', async ({ page }) => {
   await openSynthetic(page)
-  await page.getByLabel('电力上限').fill('0')
-  const planned = page.waitForRequest('**/plan')
-  await button(page, '仅规划生产').click()
-  expect((await planned).postDataJSON()).toMatchObject({ budget: { power: 0 }, budget_mode: 'strict' })
+  await expect(page.getByLabel('电力上限')).toHaveCount(0)
+  await expect(page.getByLabel('超出预算时')).toHaveCount(0)
+  const request = await planRequest(page)
+  expect(request).not.toHaveProperty('budget')
+  expect(request).not.toHaveProperty('budget_mode')
 })
 
-test('COI 规则包可切换机器阶段上限', async ({ page }) => {
+test('缺少科技解锁图时提示无法核验，不附加机器阶段上限', async ({ page }) => {
   await serveCatalog(page)
-  await checkMachineTier(page)
+  await checkMachineProgress(page)
   await expect(page.getByText('规则包没有真实科技解锁图')).toBeVisible()
   await expect(page.locator('summary').filter({ hasText: '科技进度' })).toHaveCount(0)
-  await expect(page.getByRole('alert')).toContainText('按机器阶段 1 过滤了 1 个配方')
-  await expect(page.locator('select').filter({ hasText: '慢速压制' })).toHaveValue('slow')
+  await expect(page.getByLabel('压片配方', { exact: true })).toHaveValue('fast')
 })
 
 const mockCode = 'B4:TEST'
@@ -219,7 +238,7 @@ test('紧凑搜索显示真实占地与预算，支持一键复制，修改配�
   const request = (await initial).postDataJSON()
   expect(request.layout_iterations).toBe(30000)
   expect(request).not.toHaveProperty('rectangle')
-  await expect(page.getByRole('heading', { name: '最小化 XY 占地' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '计算次数' })).toBeVisible()
   const stats = page.locator('.blueprint-caption')
   for (const text of ['12 × 5', '60 格', '60%', '7 格', '模拟退火', '1,550 次搜索', '321 个可行候选', '未证明最优']) {
     await expect(stats).toContainText(text)
@@ -231,7 +250,7 @@ test('紧凑搜索显示真实占地与预算，支持一键复制，修改配�
   await copy.click()
   await expect(copy).toContainText('已复制')
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(mockCode)
-  await page.getByLabel('紧凑搜索').selectOption('3000')
+  await page.getByLabel('计算次数').selectOption('3000')
   await expect(copy).toBeDisabled()
   await page.getByLabel('压片配方', { exact: true }).selectOption('slow')
   const next = page.waitForRequest('**/generate')
@@ -274,29 +293,28 @@ test('原版快照的已旋转镜像设备保持朝向，端口和线路均画�
   await expect(page.getByRole('group', { name: '线路图层' })).toHaveCount(0)
 })
 
-test('运输等级用于规划和生成，保留其他偏好并在重置时恢复默认 T3', async ({ page }) => {
+test('运输等级始终按科技选择，生成、规划和恢复示例都保留其他偏好', async ({ page }) => {
   await serveCode(page, () => {}, {
-    ...catalog, request: { ...catalog.request, preferences: { custom: true } },
+    ...catalog, request: { ...catalog.request, preferences: { custom: true, transport_tier: 3 } },
   })
   const initial = page.waitForRequest('**/generate')
   await page.goto('/?data=coi')
-  const tier = page.getByLabel('运输等级')
-  const copy = button(page, '复制游戏蓝图码')
-  expect((await initial).postDataJSON().preferences).toEqual({ custom: true, transport_tier: 3 })
-  await expect(tier).toHaveValue('3')
-  await expect(copy).toBeEnabled()
-  for (const value of [1, 2, 4]) {
-    await tier.selectOption(String(value))
-    await expect(copy).toBeDisabled()
-    const next = page.waitForRequest('**/generate')
-    await button(page, '生成蓝图').click()
-    expect((await next).postDataJSON().preferences).toEqual({ custom: true, transport_tier: value })
-    await expect(copy).toBeEnabled()
-  }
-  await expect(page.locator('.sidebar')).toContainText('平带最高 T3')
-  expect((await planRequest(page)).preferences).toEqual({ custom: true, transport_tier: 4 })
+  const first = (await initial).postDataJSON()
+  const preferences = { custom: true, transport_tier: 'auto' }
+  expect(first.preferences).toEqual(preferences)
+  expect(first).not.toHaveProperty('budget')
+  expect(first).not.toHaveProperty('budget_mode')
+  await expect(page.getByLabel('运输等级')).toHaveCount(0)
+  await expect(page.getByLabel('电力上限')).toHaveCount(0)
+  await expect(page.getByLabel('超出预算时')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: '最小化 XY 占地' })).toHaveCount(0)
+  await expect(page.getByLabel('计算次数')).toHaveValue('30000')
+  await page.getByLabel('计算次数').selectOption('300')
+  expect(await planRequest(page)).toMatchObject({ preferences, layout_iterations: 300 })
+  const reset = page.waitForRequest('**/generate')
   await button(page, '恢复示例目标').click()
-  await expect(tier).toHaveValue('3')
+  expect((await reset).postDataJSON()).toMatchObject({ preferences, layout_iterations: 30000 })
+  await expect(button(page, '复制游戏蓝图码')).toBeEnabled()
 })
 
 test('跨层管线区分升降点和架高区段，地面不重复显示上层线路', async ({ page }) => {
@@ -503,6 +521,8 @@ test('同料共仓只显示一张物料卡，双口均摊总流量', async ({ pa
     result.report = { valid: true, issues: [] }
   })
   await page.goto('/?data=coi')
+  await expect(stats(page)).toContainText('缓冲仓 1 座 · 25 格')
+  await expect(stats(page).getByText('缓冲仓 1 座')).toHaveAttribute('title', /进料仓 1 座，出料仓 0 座.*计入 XY 包围盒/)
   await expect(page.locator('.blueprint-terminal')).toHaveCount(1)
   const wires = page.locator('.blueprint-wire[data-kind="external"]')
   await expect(wires).toHaveCount(2)
@@ -667,74 +687,270 @@ async function planRequest(page: Page) {
   return response.request().postDataJSON()
 }
 
-test('科技进度区分探索和初始，保留规则包并按前置关系取消', async ({ page }) => {
-  const progress = { rule_package: catalog.rule_package }
-  const node = (id: string, parents: string[], any_parent = false) =>
-    ({ id, parents, any_parent, initial: id === 'Start' })
+const syncedGame = (ids: string[], tick = 90) => ({
+  live: { tick, date: '1-1-1', paused: false },
+  save: { key: 'test', world: '测试岛', name: '自动存档', version: 'test', modified: 1000,
+    tick: 90, completed: ids.length, total: 6, current: ids.includes('B') ? 'Both' : 'B',
+    completed_tech: ids },
+})
+
+async function openResearch(page: Page) {
+  const node = (id: string, parents: string[], name = id, any_parent = false) =>
+    ({ id, name, parents, any_parent, initial: id === 'Start' })
   await serveCode(page, () => {}, {
-    ...catalog, request: { ...catalog.request, progress },
+    ...catalog, request: { ...catalog.request, progress: { rule_package: catalog.rule_package } },
     version: { game_version: 'test', steam_build: '123', community_build_verified: false },
-    technology: {
-      ...catalog.technology, available: true, description: '静态直接解锁', tier_description: '测试机器阶段',
-      nodes: [node('Start', []), node('End', ['Both']), node('Both', ['A', 'B']),
-        node('Either', ['A', 'B'], true), node('A', ['Start']), node('B', [])],
-    },
+    technology: { ...catalog.technology, available: true, nodes: [
+      node('Start', []), node('A', ['Start']), node('B', ['Start']),
+      { ...node('Both', ['A', 'B'], '钢铁冶炼'), items: ['转炉'] },
+      node('Either', ['Both', 'A'], '任一分支', true), node('End', ['Both'], '终点'),
+    ] },
   })
-  const generated = page.waitForRequest('**/generate')
+  const first = page.waitForRequest('**/generate')
   await page.goto('/?data=coi')
-  expect((await generated).postDataJSON().progress).toEqual(progress)
-  await expect(stats(page)).toContainText('内部几何校验通过')
+  await expect(button(page, '导出数据')).toBeEnabled()
   await expect(page.getByText(/Steam Build 123/)).toContainText('社区数据构建未核验')
+  return (await first).postDataJSON()
+}
+
+const techCard = (page: Page, id: string) => page.locator('.tech-map [data-id="' + id + '"] .tech-card')
+
+test('机器与原始配方都解锁才可选，科技回退保留锁定并允许解除', async ({ page }) => {
+  const devices = machines.map(m => m.id === 'press2' ? { ...m, tech: 'A' } : m)
+  const variants = recipes.map(r => r.id === 'fast' ? { ...r, source_recipe_id: 'FastBase', tech: 'B' } : r)
+  await serveCatalog(page, {
+    ...catalog, machines: devices, recipes: variants, request: { rules: { machines: devices, recipes: variants } },
+    technology: { available: true, nodes: [
+      { id: 'Start', initial: true, parents: [], any_parent: false, unlocks: ['press1'] },
+      { id: 'A', initial: false, parents: ['Start'], any_parent: false, unlocks: ['press2'] },
+      { id: 'B', initial: false, parents: ['Start'], any_parent: false, unlocks: ['FastBase', 'press1'] },
+    ] },
+  })
+  await page.route('**/progress', route => route.fulfill({ json: syncedGame(['A']) }))
+  await page.goto('/?data=coi')
+  const choice = page.getByLabel('压片配方', { exact: true })
+  const fast = choice.locator('option[value="fast"]')
+  await expect(choice).toHaveValue('slow')
+  await expect(fast).toHaveCount(0)
+  await button(page, '手动点选').click()
+  await techCard(page, 'A').click()
+  await techCard(page, 'B').click()
+  await button(page, '完成').click()
+  await expect(fast).toHaveCount(0)
+  await button(page, '手动点选').click()
+  await techCard(page, 'A').click()
+  await button(page, '完成').click()
+  await choice.selectOption('fast')
+  expect((await planRequest(page)).locked_recipes).toEqual({ part: 'fast' })
+  await expect(stats(page)).not.toContainText('规划不可行')
+  await button(page, '重置为初始科技').click()
+  await expect(fast).toBeDisabled()
+  await expect(fast).toContainText('科技未解锁')
+  await expect(choice).toHaveValue('fast')
+  await button(page, '解除锁定压片配方').click()
+  await expect(fast).toHaveCount(0)
+  expect((await planRequest(page)).locked_recipes).toEqual({})
+  await expect(choice).toHaveValue('slow')
+})
+
+test('科技只保留三种模式，启动同步先于首次生成，重置与示例互不覆盖', async ({ page }) => {
+  let reads = 0
+  await page.route('**/progress', route => {
+    expect(route.request().headers()['x-coi-local']).toBe('1')
+    expect(route.request().postDataJSON()).toEqual({})
+    reads++
+    return route.fulfill({ json: syncedGame(['Start', 'A']) })
+  })
+  const first = await openResearch(page)
+  expect(reads).toBe(1)
+  expect(first).not.toHaveProperty('max_machine_tier')
+  expect(first).toMatchObject({
+    progress: { rule_package: catalog.rule_package, completed_tech: ['Start', 'A'] },
+    preferences: { transport_tier: 'auto' },
+  })
+  await expect(page.getByRole('group', { name: '科技进度' }).getByRole('button')).toHaveText([
+    '自动同步', '手动点选', '重置为初始科技',
+  ])
+  await expect(button(page, '自动同步')).toHaveAttribute('aria-pressed', 'true')
   await button(page, '导出数据').click()
   await expect(page.getByLabel('COI 游戏蓝图码')).toHaveValue(mockCode)
   await button(page, '关闭').click()
-  await page.locator('summary').filter({ hasText: '科技进度' }).click()
-  const check = (name: string) => page.getByRole('checkbox', { name, exact: true })
-  await expect(check('Start')).toBeChecked()
-  await expect(check('Start')).toBeDisabled()
-  const search = page.getByLabel('搜索科技 ID')
-  await search.fill('both')
-  await expect(check('A')).toHaveCount(0)
-  await expect(check('Both')).toBeDisabled()
-  await expect(page.getByText(/还需全部前置.*A、B/)).toBeVisible()
-  await search.press('Enter')
-  await expect(button(page, '导出数据')).toBeEnabled()
-  await button(page, '仅初始').click()
+  await button(page, '手动点选').click()
+  await expect(page.getByRole('dialog', { name: '科技树' })).toBeVisible()
+  await expect(button(page, '手动点选')).toHaveAttribute('aria-pressed', 'true')
+  await expect(techCard(page, 'A')).toContainText('已完成')
+  await expect(page.getByText('探索全部')).toHaveCount(0)
+  await expect(page.getByLabel('选择存档读取')).toHaveCount(0)
+  await techCard(page, 'End').click()
+  await expect(page.locator('.tech-total')).toContainText('5 / 6')
+  await button(page, '完成').click()
+  await expect(page.getByLabel('机器阶段上限')).toHaveCount(0)
+  const planned = await planRequest(page)
+  expect(planned.progress.completed_tech).toEqual(['A', 'B', 'Both', 'End'])
+  expect(planned).not.toHaveProperty('max_machine_tier')
+  const restored = page.waitForRequest('**/generate')
+  await button(page, '恢复示例目标').click()
+  const example = (await restored).postDataJSON()
+  expect(example.progress).toEqual(planned.progress)
+  expect(example).not.toHaveProperty('max_machine_tier')
+  await button(page, '重置为初始科技').click()
+  await expect(button(page, '重置为初始科技')).toHaveAttribute('aria-pressed', 'true')
   await expect(button(page, '导出数据')).toBeDisabled()
-  expect((await planRequest(page)).progress).toEqual({ ...progress, completed_tech: [] })
-  await search.clear()
-  await check('A').check()
-  await expect(button(page, '导出数据')).toBeDisabled()
-  await expect(check('Both')).toBeDisabled()
-  await check('Either').check()
-  await page.getByLabel('机器阶段上限').selectOption('1')
-  expect(await planRequest(page)).toMatchObject({
-    progress: { ...progress, completed_tech: ['A', 'Either'] }, max_machine_tier: 1,
-  })
-  await check('B').check()
-  await check('Both').check()
-  await check('End').check()
-  await check('A').uncheck()
-  await expect(check('End')).not.toBeChecked()
-  await expect(check('Both')).not.toBeChecked()
-  await expect(check('Either')).toBeChecked()
-  await check('B').uncheck()
-  expect((await planRequest(page)).progress).toEqual({ ...progress, completed_tech: [] })
-  await button(page, '探索全部').click()
-  expect((await planRequest(page)).progress).toEqual(progress)
+  const reset = await planRequest(page)
+  expect(reset.progress).toEqual({ rule_package: catalog.rule_package, completed_tech: [] })
+  expect(reset).not.toHaveProperty('max_machine_tier')
+  expect(reads).toBe(1)
+  await button(page, '自动同步').click()
+  await expect(page.locator('.tech-quick')).toContainText('测试岛')
+  expect((await planRequest(page)).progress).toEqual(first.progress)
+})
+
+test('科技同步离线时只开放初始项，手动点选补齐所有必要前置并支持撤销', async ({ page }) => {
+  await page.route('**/progress', route => route.fulfill({ json: { warning: '游戏离线' } }))
+  expect((await openResearch(page)).progress.completed_tech).toEqual([])
+  await button(page, '科技树').click()
+  await expect(page.locator('.tech-source')).toContainText('暂用初始科技')
+  await expect(techCard(page, 'Start')).toContainText('初始')
+  await techCard(page, 'Start').click()
+  await expect(button(page, '自动同步')).toHaveAttribute('aria-pressed', 'true')
+  await techCard(page, 'Either').click()
+  await expect(techCard(page, 'A')).toContainText('已完成')
+  await expect(techCard(page, 'B')).toContainText('可选')
+  await expect(techCard(page, 'Both')).toContainText('需前置')
+  await button(page, '撤销').click()
+  await expect(page.locator('.tech-total')).toContainText('1 / 6')
+  await techCard(page, 'End').click()
+  await expect(page.locator('.tech-total')).toContainText('5 / 6')
+  await expect(page.locator('.tech-bottom')).toContainText('补齐 3 项前置')
+  await techCard(page, 'Either').click()
+  await techCard(page, 'B').press('Enter')
+  await expect(techCard(page, 'End')).toContainText('需前置')
+  await expect(techCard(page, 'Either')).toContainText('已完成')
+  const query = page.getByLabel('搜索科技树')
+  await query.fill('炼钢')
+  await expect(button(page, '定位 钢铁冶炼')).toBeVisible()
+  await query.fill('转炉')
+  await button(page, '定位 钢铁冶炼').click()
+  await expect(page.locator('.tech-inspect')).toContainText('转炉')
+  await button(page, '完成').click()
+  expect((await planRequest(page)).progress.completed_tech).toEqual(['A', 'Either'])
   await page.setViewportSize({ width: 360, height: 740 })
-  await expect(page.locator('.sidebar')).toHaveCount(0)
+  await button(page, '科技树').click()
+  await button(page, '重置为初始科技').click()
+  await expect(page.locator('.tech-total')).toContainText('1 / 6')
+  await button(page, '自动同步').click()
+  await button(page, '游戏进度').click()
+  await expect(page.locator('.tech-source')).toContainText('游戏离线')
+  expect(await page.locator('.tech-panel').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await button(page, '完成').click()
   await button(page, '设置生产目标').click()
-  await page.locator('summary').filter({ hasText: '科技进度' }).click()
-  await search.fill('either')
-  await expect(check('Either')).toBeDisabled()
   expect(await page.locator('.sidebar').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+})
+
+test('科技树自动重连，仅在进度变化时使规划失效，手动接管停止轮询', async ({ page }) => {
+  await page.clock.install()
+  let reads = 0, saved = false, unavailable = true
+  await page.route('**/progress', route => {
+    const live = syncedGame(saved ? ['Start', 'A', 'B'] : ['Start', 'A'], 90 + reads++)
+    return route.fulfill({ json: unavailable ? { warning: '等待存档' } : live })
+  })
+  const poll = async () => {
+    const next = page.waitForResponse('**/progress')
+    await page.clock.fastForward(10_000)
+    await next
+  }
+  expect((await openResearch(page)).progress.completed_tech).toEqual([])
+  unavailable = false
+  await poll()
+  await expect(button(page, '导出数据')).toBeDisabled()
+  await button(page, '科技树').click()
+  await expect(techCard(page, 'B')).toContainText('研究中')
+  await button(page, '完成').click()
+  expect((await planRequest(page)).progress.completed_tech).toEqual(['Start', 'A'])
+  await poll()
+  await expect(button(page, '导出数据')).toBeEnabled()
+  saved = true
+  await poll()
+  await expect(button(page, '导出数据')).toBeDisabled()
+  expect((await planRequest(page)).progress.completed_tech).toEqual(['Start', 'A', 'B'])
+  unavailable = true
+  await poll()
+  await expect(page.locator('.tech-launch i.waiting')).toBeVisible()
+  await expect(button(page, '导出数据')).toBeEnabled()
+  await button(page, '打开科技树').click()
+  await expect(page.locator('.tech-source')).toContainText('等待存档')
+  await techCard(page, 'End').click()
+  await expect(button(page, '手动点选')).toHaveAttribute('aria-pressed', 'true')
+  await button(page, '完成').click()
+  const stopped = reads
+  await page.clock.fastForward(20_000)
+  expect(reads).toBe(stopped)
+  expect((await planRequest(page)).progress.completed_tech).toEqual(['A', 'B', 'Both', 'End'])
+})
+
+test('科技重置后忽略迟到的同步结果', async ({ page }) => {
+  let release!: () => void
+  const delayed = new Promise<void>(resolve => { release = resolve })
+  let reads = 0
+  await page.route('**/progress', async route => {
+    if (++reads > 1) await delayed
+    await route.fulfill({ json: syncedGame(['Start', 'B']) })
+  })
+  await openResearch(page)
+  await button(page, '科技树').click()
+  const pending = page.waitForRequest('**/progress')
+  await button(page, '刷新游戏进度').click()
+  await pending
+  await button(page, '重置为初始科技').click()
+  release()
+  await expect(techCard(page, 'B')).toContainText('可选')
+  await button(page, '完成').click()
+  expect((await planRequest(page)).progress.completed_tech).toEqual([])
+})
+
+test('默认示例不可行才尝试其他示例，主动选择目标后不自动替换', async ({ page }) => {
+  const names = ['Product_Bread', 'Product_Wheat', 'Product_Cement', 'Product_Limestone', 'Product_Coal']
+  const products = names.map((id, i) => ({ id, name: ['面包', '小麦', '水泥', '石灰石', '煤'][i] }))
+  await serveCatalog(page, {
+    ...catalog, products,
+    defaults: { targets: [{ id: names[0], rate: '24' }], supply: [{ id: names[1], rate: '16' }] },
+    technology: { available: true, nodes: [{ id: 'Start', name: '开局', parents: [], initial: true, any_parent: false }] },
+  })
+  await page.route('**/progress', route => route.fulfill({ json: syncedGame(['Start']) }))
+  const attempts: string[] = []
+  await page.route('**/generate', async route => {
+    const payload = route.request().postDataJSON()
+    expect(payload.progress.completed_tech).toEqual(['Start'])
+    const target = Object.keys(payload.targets)[0]
+    attempts.push(target)
+    const request = { ...catalog.request, targets: { part: 6 }, external_supply: { raw: 10 } }
+    const response = await route.fetch({ data: request })
+    const result: Result = await response.json()
+    result.plan!.feasible = target === 'Product_Cement'
+    await route.fulfill({ response, json: result })
+  })
+  await page.goto('/?data=coi')
+  await expect(page.getByLabel('水泥目标净产量')).toHaveValue('9')
+  expect(attempts).toEqual(['Product_Bread', 'Product_Cement'])
+  await button(page, '面包 24').click()
+  await expect(stats(page)).toContainText('规划不可行')
+  await expect(page.getByLabel('面包目标净产量')).toHaveValue('24')
+  expect(attempts).toEqual(['Product_Bread', 'Product_Cement', 'Product_Bread'])
 })
 
 if (process.env.COI_LOCAL_INTEGRATION === '1') {
   // 真机集成会执行完整的并行布局搜索。
   test.beforeEach(() => test.setTimeout(180_000))
   test('本地规则包从面包切换到多机水泥，保留搜索上限并自动计算占地', async ({ page }) => {
+    // 用真实目录中的全套科技固定原有布局基线，不依赖玩家正在运行的对局。
+    let ids: string[] = []
+    await page.route('**/catalog?data=coi', async route => {
+      const response = await route.fetch()
+      const data: Catalog = await response.json()
+      ids = data.technology?.nodes?.map(node => node.id) ?? []
+      await route.fulfill({ response })
+    })
+    await page.route('**/progress', route => route.fulfill({ json: syncedGame(ids) }))
     const generated = page.waitForResponse('**/generate')
     await page.goto('/?data=coi')
     const initial: Result = await (await generated).json()
@@ -747,8 +963,16 @@ if (process.env.COI_LOCAL_INTEGRATION === '1') {
       && !line.target_entity.startsWith('buffer-'))).toHaveLength(2)
     await expect(button(page, '复制游戏蓝图码')).toBeEnabled()
     await expect(page.locator('.blueprint-caption')).toContainText(initial.footprint!.area + ' 格')
+    const width = initial.footprint!.width + 1, length = initial.footprint!.length + 1
+    expect(initial.surface).toEqual({ prototype: 'DefaultConcrete_TerrainSurface',
+      x: 0, y: 0, width, length, area: width * length })
+    await expect(page.locator('.blueprint-caption')).toContainText('混凝土表面' + width + ' × ' + length)
+    const ground = page.locator('.blueprint-surface')
+    await expect(ground).toHaveAttribute('transform', 'translate(0 -1)')
+    await expect(ground.locator('rect').first()).toHaveAttribute('width', String(width))
+    await expect(ground.locator('rect').first()).toHaveAttribute('height', String(length))
     await expect(page.locator('.blueprint-terminal')).toHaveCount(3)
-    await page.getByLabel('紧凑搜索').selectOption('300')
+    await page.getByLabel('计算次数').selectOption('300')
     const switched = page.waitForResponse('**/generate')
     await button(page, '水泥 9').click()
     const response = await switched
@@ -781,27 +1005,24 @@ if (process.env.COI_LOCAL_INTEGRATION === '1') {
     expect(await page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(360)
   })
 
-  test('本地 COI 规则包的机器阶段过滤', async ({ page }) => {
-    const { data, progress } = await checkMachineTier(page)
+  test('本地 COI 规则包按科技进度筛选机器与配方', async ({ page }) => {
+    await page.route('**/progress', route => route.fulfill({ json: { warning: '游戏离线' } }))
+    const { data, progress } = await checkMachineProgress(page)
     const tech = data.technology!
-    expect(progress).toEqual({ rule_package: data.rule_package })
-    await expect(page.getByRole('alert')).toContainText('探索模式未核验玩家进度')
     await expect(page.locator('.sidebar')).toContainText(tech.description!)
-    await expect(page.locator('.sidebar')).toContainText(tech.tier_description!)
+    expect(tech).not.toHaveProperty('tier_options')
+    expect(tech).not.toHaveProperty('tier_description')
     const build = data.version!.steam_build
     await expect(page.locator('.sidebar')).toContainText(build ? 'Steam Build ' + build : '缺少原型快照')
-    const picker = page.locator('summary').filter({ hasText: '科技进度' })
     if (tech.available && tech.nodes?.length) {
-      await expect(picker).toContainText('探索全部')
-      await picker.click()
-      await expect(page.getByRole('checkbox')).toHaveCount(tech.nodes.length)
-      await button(page, '仅初始').click()
-      expect(await planRequest(page)).toMatchObject({
-        max_machine_tier: 1, progress: { ...progress, completed_tech: [] },
-      })
+      expect(progress).toEqual({ rule_package: data.rule_package, completed_tech: [] })
       await expect(page.getByRole('alert')).toContainText('按显式科技进度核验静态直接解锁')
+      await button(page, '科技树').click()
+      await expect(page.locator('.tech-map .tech-card')).toHaveCount(tech.nodes.length)
+      await expect(page.locator('.tech-map [data-status=start]')).toHaveCount(tech.nodes.filter(n => n.initial).length)
     } else {
-      await expect(picker).toHaveCount(0)
+      expect(progress).toEqual({ rule_package: data.rule_package })
+      await expect(button(page, '科技树')).toHaveCount(0)
     }
   })
 }
@@ -817,6 +1038,7 @@ test('导入游戏码可压缩、下载、回到原图并处理无效输入', as
       name: '合成流水线', source_version: '0.7.7', game_version: '0.8.9',
       before: { width: 10, length: 4, area: 40, entities: 3, connections: 2 },
       after: { width: 8, length: 4, area: 32, entities: 3, connections: 2 },
+      surface: { prototype: 'DefaultConcrete_TerrainSurface', x: 0, y: 0, width: 9, length: 5, area: 45 },
       moved: 1, routes: 1, warehouses: 2, blueprint_code: 'B4:CODE',
     } })
   })
@@ -826,6 +1048,7 @@ test('导入游戏码可压缩、下载、回到原图并处理无效输入', as
   await input.fill('B4:TEST')
   await button(page, '压缩蓝图').click()
   await expect(page.getByText(/节省 8 格/)).toBeVisible()
+  await expect(page.getByText('混凝土表面 9 × 5 · 45 格')).toBeVisible()
   await expect(page.getByLabel('COI 游戏蓝图码', { exact: true })).toHaveValue('B4:CODE')
   const downloading = page.waitForEvent('download')
   await button(page, '下载蓝图码').click()

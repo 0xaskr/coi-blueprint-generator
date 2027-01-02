@@ -12,7 +12,7 @@ from coi_blueprint.native import layout_production
 from coi_blueprint.production import PlanningRequest
 from tools.compare_layouts import (
     ALL_CASES, BUILD, CASES, COMPLEX, ITERATIONS, Case, baseline, buffered_regression, compare, describe, main,
-    products, recipe_counts, regression, request_for, score,
+    comparison_request, products, recipe_counts, regression, request_for, score,
 )
 
 # 第三轮与玩家配平后仍然落后的七个工况，记录第四轮原版读回对应的面积。
@@ -272,7 +272,7 @@ class ComparisonTests(unittest.TestCase):
         previous = baseline("v5")
         for key, case in (CASES | COMPLEX).items():
             with self.subTest(key=key):
-                request = PlanningRequest.from_dict(request_for(case, 30_000))
+                request = comparison_request(request_for(case, 30_000))
                 self.assertEqual(request.prototype_snapshot["steam_build"], "27648622")
                 plan = layout_production(request)
                 self.assertTrue(plan.feasible)
